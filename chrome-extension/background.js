@@ -1,0 +1,387 @@
+/* Threads Planner Bridge — MV3 service worker.
+ *
+ * Dashboard ──(onMessageExternal: GENERATE_THREAD)──▶ background
+ *   ▶ Gemini Web tab  (content-gemini.js) → strict JSON thread
+ *   ▶ Google Flow tab (content-flow.js)   → generated image blobs
+ *   ▶ Cloudflare R2 Upload Worker          → public media_urls
+ *   ◀ { ok, data: { title, topic_tag, nodes:[{ step, text, image_prompts, media_urls }] }, warnings }
+ *
+ * No secrets are hardcoded: R2 credentials come from the Dashboard message
+ * (r2Config) or from chrome.storage.local (set in the popup).
+ */
+
+const DEFAULT_R2_URL = 'https://threads-r2-uploader.satset-ngonten.workers.dev';
+const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+const MENU_ID = 'tp-clip-r2';
+const HISTORY_LIMIT = 30;
+
+const jobs = new Map();
+let selectorsCache = null;
+
+// ------------------------------------------------------------------ helpers
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function loadSelectors() {
+  if (selectorsCache) return selectorsCache;
+  const res = await fetch(chrome.runtime.getURL('selectors.json'));
+  selectorsCache = await res.json();
+  return selectorsCache;
+}
+
+async function getConfig() {
+  return chrome.storage.local.get({ r2UploadUrl: DEFAULT_R2_URL, r2UploadApiKey: '', defaultAccountId: '' });
+}
+
+/** Keep the service worker alive while a long job is running (Chrome 110+). */
+function keepAlive() {
+  const timer = setInterval(() => chrome.runtime.getPlatformInfo(() => void chrome.runtime.lastError), 20000);
+  return () => clearInterval(timer);
+}
+
+function setJob(id, patch) {
+  const prev = jobs.get(id) || { id, startedAt: Date.now() };
+  const next = { ...prev, ...patch, updatedAt: Date.now() };
+  jobs.set(id, next);
+  return next;
+}
+
+function waitForTabComplete(tabId, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (fn, arg) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(listener);
+      fn(arg);
+    };
+    const listener = (id, info, tab) => {
+      if (id === tabId && info.status === 'complete') finish(resolve, tab);
+    };
+    const timer = setTimeout(() => finish(reject, new Error('Tab tidak selesai dimuat (timeout).')), timeoutMs);
+    chrome.tabs.onUpdated.addListener(listener);
+    chrome.tabs.get(tabId, (tab) => {
+      if (chrome.runtime.lastError) return finish(reject, new Error(chrome.runtime.lastError.message));
+      if (tab.status === 'complete') finish(resolve, tab);
+    });
+  });
+}
+
+/** Re-use an open tab matching `pattern`, otherwise open `url`. Focuses it for reliable rendering. */
+async function ensureTab(url, pattern, timeoutMs) {
+  const [existing] = await chrome.tabs.query({ url: pattern });
+  let tab;
+  if (existing) {
+    tab = await chrome.tabs.update(existing.id, { active: true });
+    await chrome.windows.update(existing.windowId, { focused: true }).catch(() => {});
+  } else {
+    tab = await chrome.tabs.create({ url, active: true });
+  }
+  await waitForTabComplete(tab.id, timeoutMs);
+  await sleep(existing ? 600 : 2500); // let the SPA hydrate
+  return tab;
+}
+
+async function inject(tabId, file) {
+  await chrome.scripting.executeScript({ target: { tabId }, files: [file] });
+}
+
+function sendToTab(tabId, message, timeoutMs) {
+  return Promise.race([
+    chrome.tabs.sendMessage(tabId, message),
+    sleep(timeoutMs).then(() => {
+      throw new Error(`Timeout menunggu tab (${Math.round(timeoutMs / 1000)} dtk).`);
+    }),
+  ]);
+}
+
+// ------------------------------------------------------------- image + R2
+async function ensureUploadable(blob) {
+  if (ALLOWED_TYPES.includes(blob.type) && blob.size <= MAX_UPLOAD_BYTES) return blob;
+  // Re-encode unsupported (avif/gif/octet-stream) or oversized images to JPEG.
+  const bitmap = await createImageBitmap(blob);
+  let scale = 1;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const w = Math.max(1, Math.round(bitmap.width * scale));
+    const h = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = new OffscreenCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    const out = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 - attempt * 0.08 });
+    if (out.size <= MAX_UPLOAD_BYTES) return out;
+    scale *= 0.8;
+  }
+  throw new Error('Gambar terlalu besar (> 8 MB) setelah kompresi.');
+}
+
+async function payloadToBlob(payload) {
+  if (payload?.dataUrl) return (await fetch(payload.dataUrl)).blob();
+  if (payload?.url) {
+    const res = await fetch(payload.url, { credentials: 'include' });
+    if (!res.ok) throw new Error(`Gagal mengambil gambar (HTTP ${res.status}).`);
+    return res.blob();
+  }
+  throw new Error('Payload gambar kosong.');
+}
+
+async function uploadToR2({ url, key }, accountId, blob) {
+  if (!key) throw new Error('R2 UPLOAD_API_KEY belum diisi (popup extension atau Settings dashboard).');
+  if (!accountId) throw new Error('account_id kosong.');
+  const file = await ensureUploadable(blob);
+  const endpoint = new URL(url || DEFAULT_R2_URL);
+  endpoint.searchParams.set('account', accountId);
+  const res = await fetch(endpoint.toString(), {
+    method: 'POST',
+    headers: { 'X-API-Key': key, 'Content-Type': file.type },
+    body: file,
+  });
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error(`R2 Worker HTTP ${res.status}: ${text.slice(0, 120)}`);
+  }
+  if (!res.ok || !json.ok || !json.url) throw new Error(json.error || `R2 Worker HTTP ${res.status}`);
+  return json; // { ok, key, url }
+}
+
+// ------------------------------------------------------- generate pipeline
+function normalizeThread(raw) {
+  const nodes = (Array.isArray(raw?.nodes) ? raw.nodes : []).map((n, i) => ({
+    step: Number(n?.step) || i + 1,
+    text: String(n?.text || '').trim(),
+    image_prompts: (Array.isArray(n?.image_prompts) ? n.image_prompts : [])
+      .filter((p) => typeof p === 'string' && p.trim())
+      .map((p) => p.trim()),
+    media_urls: [],
+  }));
+  nodes.sort((a, b) => a.step - b.step);
+  return {
+    title: String(raw?.title || '').trim(),
+    topic_tag: String(raw?.topic_tag || '').replace(/[.&]/g, '').trim().slice(0, 50),
+    nodes,
+  };
+}
+
+async function handleGenerate(msg, sender) {
+  const jobId = msg.jobId || crypto.randomUUID();
+  const { account, project } = msg;
+  const warnings = [];
+  const stopKeepAlive = keepAlive();
+  const returnTabId = sender?.tab?.id;
+  const update = (stage, message) => setJob(jobId, { stage, message });
+
+  try {
+    if (!account?.account_id) throw new Error('Payload account tidak valid.');
+    update('starting', 'Menyiapkan bridge…');
+
+    const [sel, stored] = await Promise.all([loadSelectors(), getConfig()]);
+    const r2 = {
+      url: msg.r2Config?.r2UploadUrl || stored.r2UploadUrl || DEFAULT_R2_URL,
+      key: msg.r2Config?.r2UploadApiKey || stored.r2UploadApiKey,
+    };
+
+    // 1) Gemini Web → strict JSON
+    update('gemini', 'Membuka Gemini Web…');
+    const gTab = await ensureTab(sel.gemini.url, sel.gemini.matchPattern, sel.timeouts.pageLoadMs);
+    await inject(gTab.id, 'content-gemini.js');
+    update('gemini', 'Gemini sedang menulis thread…');
+    const g = await sendToTab(
+      gTab.id,
+      { type: 'TP_GEMINI_GENERATE', account, project, selectors: sel.gemini, timeouts: sel.timeouts },
+      sel.timeouts.geminiMs + 20000,
+    );
+    if (!g?.ok) throw new Error(`Gemini: ${g?.error || 'tidak ada respons'}`);
+    const thread = normalizeThread(g.data);
+    if (!thread.nodes.length) throw new Error('Gemini tidak mengembalikan nodes.');
+    (g.warnings || []).forEach((w) => warnings.push(w));
+
+    // 2) Google Flow → images → R2
+    const queue = [];
+    thread.nodes.forEach((node, idx) => node.image_prompts.forEach((prompt) => queue.push({ idx, prompt })));
+    const jobsToRun = queue.slice(0, sel.limits?.maxImagesPerThread ?? 6);
+    if (queue.length > jobsToRun.length) warnings.push(`Hanya ${jobsToRun.length} dari ${queue.length} image prompt yang diproses.`);
+
+    if (jobsToRun.length && !r2.key) {
+      warnings.push('UPLOAD_API_KEY kosong — gambar Flow dilewati. Prompt gambar tetap disertakan.');
+    } else if (jobsToRun.length) {
+      update('flow', 'Membuka Google Flow…');
+      const fTab = await ensureTab(sel.flow.url, sel.flow.matchPattern, sel.timeouts.pageLoadMs);
+      await inject(fTab.id, 'content-flow.js');
+      for (let i = 0; i < jobsToRun.length; i++) {
+        const { idx, prompt } = jobsToRun[i];
+        update('flow', `Google Flow: gambar ${i + 1}/${jobsToRun.length} (Node ${idx + 1})…`);
+        try {
+          const r = await sendToTab(
+            fTab.id,
+            {
+              type: 'TP_FLOW_GENERATE',
+              prompt,
+              selectors: sel.flow,
+              timeouts: sel.timeouts,
+              count: sel.flow.imagesPerPrompt || 1,
+            },
+            sel.timeouts.flowMs + 20000,
+          );
+          if (!r?.ok) throw new Error(r?.error || 'Flow tidak merespons');
+          for (const img of r.images || []) {
+            update('upload', `Upload ke R2: Node ${idx + 1}…`);
+            const blob = await payloadToBlob(img);
+            const up = await uploadToR2(r2, account.account_id, blob);
+            thread.nodes[idx].media_urls.push(up.url);
+          }
+        } catch (err) {
+          warnings.push(`Node ${idx + 1}: ${err.message}`);
+        }
+      }
+    }
+
+    if (returnTabId) {
+      chrome.tabs.update(returnTabId, { active: true }).catch(() => {});
+      if (sender.tab?.windowId) chrome.windows.update(sender.tab.windowId, { focused: true }).catch(() => {});
+    }
+    update('done', 'Selesai ✓');
+    return { ok: true, jobId, data: thread, warnings };
+  } catch (err) {
+    update('error', err.message);
+    return { ok: false, jobId, error: err.message, warnings };
+  } finally {
+    stopKeepAlive();
+    setTimeout(() => jobs.delete(jobId), 10 * 60 * 1000);
+  }
+}
+
+// ------------------------------------------------------- external messages
+chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
+  switch (msg?.type) {
+    case 'PING':
+      sendResponse({
+        ok: true,
+        name: chrome.runtime.getManifest().name,
+        version: chrome.runtime.getManifest().version,
+        extensionId: chrome.runtime.id,
+      });
+      return false;
+    case 'JOB_STATUS':
+      sendResponse({ ok: true, job: jobs.get(msg.jobId) || null });
+      return false;
+    case 'GENERATE_THREAD':
+      handleGenerate(msg, sender).then(sendResponse);
+      return true; // async response
+    default:
+      sendResponse({ ok: false, error: `Tipe pesan tidak dikenal: ${msg?.type}` });
+      return false;
+  }
+});
+
+// ------------------------------------------------- Shopee context-menu clip
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: MENU_ID,
+      title: 'Clip Image ke Threads Planner R2',
+      contexts: ['image'],
+      documentUrlPatterns: ['https://shopee.co.id/*'],
+    });
+  });
+});
+
+/** Shopee CDN thumbnails end with "_tn"; strip it to get the full-resolution image. */
+function shopeeCandidates(src) {
+  const full = src.replace(/_tn(?=($|[?.#]))/, '');
+  return full !== src ? [full, src] : [src];
+}
+
+async function fetchFirstOk(urls) {
+  let lastErr;
+  for (const u of urls) {
+    try {
+      const res = await fetch(u, { credentials: 'omit' });
+      if (res.ok) return { blob: await res.blob(), source: u };
+      lastErr = new Error(`HTTP ${res.status}`);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error('Gagal mengambil gambar.');
+}
+
+async function notifyTab(tabId, { ok, message, copyText }) {
+  if (!tabId) return;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      args: [ok, message, copyText || ''],
+      func: async (isOk, text, toCopy) => {
+        let copied = false;
+        if (toCopy) {
+          try {
+            await navigator.clipboard.writeText(toCopy);
+            copied = true;
+          } catch {
+            const ta = document.createElement('textarea');
+            ta.value = toCopy;
+            ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+              copied = document.execCommand('copy');
+            } catch {
+              copied = false;
+            }
+            ta.remove();
+          }
+        }
+        const el = document.createElement('div');
+        el.textContent = text + (toCopy ? (copied ? ' · URL disalin ✓' : ' · buka popup untuk salin URL') : '');
+        el.style.cssText = [
+          'position:fixed', 'z-index:2147483647', 'left:50%', 'bottom:28px', 'transform:translateX(-50%)',
+          'max-width:90vw', 'padding:10px 16px', 'border-radius:9999px', 'font:600 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
+          'background:#181818', 'color:#F3F5F7', `border:1px solid ${isOk ? '#2B2B2B' : '#FF453A'}`, 'box-shadow:none',
+        ].join(';');
+        document.body.appendChild(el);
+        setTimeout(() => el.remove(), 3500);
+      },
+    });
+  } catch {
+    /* page may block injection; history in popup still works */
+  }
+}
+
+async function clipImage(info, tab) {
+  const stopKeepAlive = keepAlive();
+  try {
+    const cfg = await getConfig();
+    if (!cfg.r2UploadApiKey) throw new Error('Isi UPLOAD_API_KEY di popup Threads Planner Bridge.');
+    if (!cfg.defaultAccountId) throw new Error('Isi default account_id di popup Threads Planner Bridge.');
+    if (!info.srcUrl) throw new Error('Tidak ada sumber gambar.');
+    await notifyTab(tab?.id, { ok: true, message: 'Mengupload ke R2…' });
+
+    const { blob, source } = await fetchFirstOk(shopeeCandidates(info.srcUrl));
+    const up = await uploadToR2({ url: cfg.r2UploadUrl, key: cfg.r2UploadApiKey }, cfg.defaultAccountId, blob);
+
+    const { clipHistory = [] } = await chrome.storage.local.get('clipHistory');
+    const entry = { url: up.url, key: up.key, source, page: tab?.url || '', account: cfg.defaultAccountId, at: Date.now() };
+    await chrome.storage.local.set({ clipHistory: [entry, ...clipHistory].slice(0, HISTORY_LIMIT) });
+
+    chrome.action.setBadgeBackgroundColor({ color: '#22C55E' });
+    chrome.action.setBadgeText({ text: '✓' });
+    setTimeout(() => chrome.action.setBadgeText({ text: '' }), 3000);
+    await notifyTab(tab?.id, { ok: true, message: 'Tersimpan di R2', copyText: up.url });
+  } catch (err) {
+    chrome.action.setBadgeBackgroundColor({ color: '#FF453A' });
+    chrome.action.setBadgeText({ text: '!' });
+    setTimeout(() => chrome.action.setBadgeText({ text: '' }), 4000);
+    await notifyTab(tab?.id, { ok: false, message: `Clip gagal: ${err.message}` });
+  } finally {
+    stopKeepAlive();
+  }
+}
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === MENU_ID) clipImage(info, tab);
+});

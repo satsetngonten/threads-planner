@@ -164,6 +164,10 @@
       .join('\n');
   }
 
+  function escapeHtml(s = '') {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
   async function setInputText(el, text) {
     el.focus();
     if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
@@ -177,21 +181,45 @@
     }
 
     // Contenteditable (Quill / rich-textarea on Gemini Web)
-    const selection = window.getSelection();
+    // Clear existing content first
+    const sel = window.getSelection();
     const range = document.createRange();
     range.selectNodeContents(el);
-    selection.removeAllRanges();
-    selection.addRange(range);
+    sel.removeAllRanges();
+    sel.addRange(range);
     try {
       document.execCommand('delete', false);
-      const inserted = document.execCommand('insertText', false, text);
-      if (!inserted || !el.textContent?.trim()) {
-        el.textContent = text;
-      }
     } catch {
-      el.textContent = text;
+      /* ignore */
     }
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+
+    // 1) Preferred: synthetic ClipboardEvent('paste') preserves multiline text in Quill cleanly.
+    try {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      const pasteEvt = new ClipboardEvent('paste', {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dt,
+      });
+      el.dispatchEvent(pasteEvt);
+    } catch {
+      /* fallback below */
+    }
+    await sleep(200);
+
+    // 2) Fallback: build <p> paragraphs (Quill's native DOM shape) if paste was empty or truncated.
+    const minLen = Math.min(text.length * 0.7, 120);
+    if ((el.innerText || '').trim().length < minLen) {
+      const paragraphs = text
+        .split('\n')
+        .map((line) => (line.trim() ? `<p>${escapeHtml(line)}</p>` : '<p><br></p>'))
+        .join('');
+      el.innerHTML = paragraphs;
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: text }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(200);
+    }
   }
 
   function extractResponseText(container, selectors) {
@@ -297,8 +325,18 @@
     await setInputText(inputEl, prompt);
     await sleep(400);
 
-    const sendBtn = queryFirst(selectors.sendButton);
-    if (sendBtn && !sendBtn.disabled && sendBtn.getAttribute('aria-disabled') !== 'true') {
+    // Wait up to 3s for Gemini's Send button to become enabled after inserting multiline text.
+    let sendBtn = null;
+    for (let i = 0; i < 15; i++) {
+      const candidate = queryFirst(selectors.sendButton);
+      if (candidate && !candidate.disabled && candidate.getAttribute('aria-disabled') !== 'true') {
+        sendBtn = candidate;
+        break;
+      }
+      await sleep(200);
+    }
+
+    if (sendBtn) {
       sendBtn.click();
     } else {
       inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));

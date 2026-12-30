@@ -78,8 +78,13 @@ function waitForTabComplete(tabId, timeoutMs) {
 }
 
 /** Re-use an open tab matching `pattern`, otherwise open `url`. Focuses it for reliable rendering. */
-async function ensureTab(url, pattern, timeoutMs) {
-  const [existing] = await chrome.tabs.query({ url: pattern });
+async function ensureTab(url, pattern, timeoutMs, { freshIfConversation = false } = {}) {
+  const existingTabs = await chrome.tabs.query({ url: pattern });
+  let existing = existingTabs[0];
+  if (freshIfConversation && existingTabs.length) {
+    // Only reuse a clean /app tab; never pollute a prompt with an old conversation's history.
+    existing = existingTabs.find((t) => /^https:\/\/gemini\.google\.com\/app\/?(\?.*)?$/.test(t.url || '')) || null;
+  }
   let tab;
   if (existing) {
     tab = await chrome.tabs.update(existing.id, { active: true });
@@ -194,9 +199,11 @@ async function handleGenerate(msg, sender) {
       key: msg.r2Config?.r2UploadApiKey || stored.r2UploadApiKey,
     };
 
-    // 1) Gemini Web → strict JSON
+    // 1) Gemini Web → strict JSON (always use a fresh /app chat so prior context cannot break JSON output)
     update('gemini', 'Membuka Gemini Web…');
-    const gTab = await ensureTab(sel.gemini.url, sel.gemini.matchPattern, sel.timeouts.pageLoadMs);
+    const gTab = await ensureTab(sel.gemini.url, sel.gemini.matchPattern, sel.timeouts.pageLoadMs, {
+      freshIfConversation: true,
+    });
     await inject(gTab.id, 'content-gemini.js');
     update('gemini', 'Gemini sedang menulis thread…');
     const g = await sendToTab(

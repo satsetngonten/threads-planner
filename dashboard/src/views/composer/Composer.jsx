@@ -59,7 +59,9 @@ export default function Composer({ account, project, settings, onSave, onSaved, 
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
-  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   // Pick up server-side changes (status, published_url, last_error) when not editing.
   useEffect(() => {
@@ -213,7 +215,6 @@ export default function Composer({ account, project, settings, onSave, onSaved, 
   const busy = !!saving || !!gen;
 
   return (
-    // overflow-clip (not hidden) so the sticky footer still sticks to the viewport.
     <div className="card overflow-clip">
       {/* Meta header */}
       <div className="space-y-4 border-b border-line p-4 sm:p-5">

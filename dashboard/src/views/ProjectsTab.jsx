@@ -136,7 +136,9 @@ export default function ProjectsTab({ account, overview, settings }) {
             project={selectedProject}
             settings={settings}
             onSave={overview.saveProject}
-            onDirtyChange={(d) => (dirtyRef.current = d)}
+            onDirtyChange={(d) => {
+              dirtyRef.current = d;
+            }}
             onSaved={(projectId) => setSelection({ kind: 'existing', id: projectId })}
           />
         ) : (

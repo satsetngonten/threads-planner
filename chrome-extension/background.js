@@ -39,6 +39,7 @@ async function getConfig() {
     defaultAccountId: '',
     flowUrl: DEFAULT_FLOW_URL,
     dashboardUrl: DEFAULT_DASHBOARD_URL,
+    imageMode: 'gemini',
   });
 }
 
@@ -199,30 +200,60 @@ async function handleGenerate(msg, sender) {
       key: msg.r2Config?.r2UploadApiKey || stored.r2UploadApiKey,
     };
 
-    // 1) Gemini Web → strict JSON (always use a fresh /app chat so prior context cannot break JSON output)
+    // 1) Gemini Web → strict JSON (+ optional All-in-One image generation with reference photo)
+    const imageMode = msg.imageMode || stored.imageMode || 'gemini';
+    const generateImageInGemini = imageMode === 'gemini';
     update('gemini', 'Membuka Gemini Web…');
     const gTab = await ensureTab(sel.gemini.url, sel.gemini.matchPattern, sel.timeouts.pageLoadMs, {
       freshIfConversation: true,
     });
     await inject(gTab.id, 'content-gemini.js');
-    update('gemini', 'Gemini sedang menulis thread…');
+    update('gemini', generateImageInGemini ? 'Gemini menulis thread & membuat gambar…' : 'Gemini sedang menulis thread…');
     const g = await sendToTab(
       gTab.id,
-      { type: 'TP_GEMINI_GENERATE', account, project, selectors: sel.gemini, timeouts: sel.timeouts },
-      sel.timeouts.geminiMs + 20000,
+      {
+        type: 'TP_GEMINI_GENERATE',
+        account,
+        project,
+        selectors: sel.gemini,
+        timeouts: sel.timeouts,
+        referenceImage: msg.referenceImage || null,
+        generateImageInGemini,
+      },
+      sel.timeouts.geminiMs + (generateImageInGemini ? 150000 : 20000),
     );
     if (!g?.ok) throw new Error(`Gemini: ${g?.error || 'tidak ada respons'}`);
     const thread = normalizeThread(g.data);
     if (!thread.nodes.length) throw new Error('Gemini tidak mengembalikan nodes.');
     (g.warnings || []).forEach((w) => warnings.push(w));
 
-    // 2) Google Flow → images → R2
+    // Upload any images generated directly in Gemini Web to Cloudflare R2.
+    if (Array.isArray(g.images) && g.images.length) {
+      if (!r2.key) {
+        warnings.push('UPLOAD_API_KEY kosong — gambar Gemini tidak diupload ke R2.');
+      } else {
+        for (const img of g.images) {
+          try {
+            update('upload', 'Upload gambar Gemini ke R2…');
+            const blob = await payloadToBlob(img);
+            const up = await uploadToR2(r2, account.account_id, blob);
+            thread.nodes[0].media_urls.push(up.url);
+          } catch (err) {
+            warnings.push(`Upload gambar Gemini gagal: ${err.message}`);
+          }
+        }
+      }
+    }
+
+    // 2) Google Flow → images → R2 (only when imageMode === 'flow')
     const queue = [];
     thread.nodes.forEach((node, idx) => node.image_prompts.forEach((prompt) => queue.push({ idx, prompt })));
-    const jobsToRun = queue.slice(0, sel.limits?.maxImagesPerThread ?? 6);
-    if (queue.length > jobsToRun.length) warnings.push(`Hanya ${jobsToRun.length} dari ${queue.length} image prompt yang diproses.`);
+    const jobsToRun = imageMode === 'flow' ? queue.slice(0, sel.limits?.maxImagesPerThread ?? 6) : [];
+    if (imageMode === 'flow' && queue.length > jobsToRun.length) {
+      warnings.push(`Hanya ${jobsToRun.length} dari ${queue.length} image prompt yang diproses.`);
+    }
 
-    if (jobsToRun.length && !r2.key) {
+    if (imageMode === 'flow' && jobsToRun.length && !r2.key) {
       warnings.push('UPLOAD_API_KEY kosong — gambar Flow dilewati. Prompt gambar tetap disertakan.');
     } else if (jobsToRun.length) {
       update('flow', 'Membuka Google Flow…');
@@ -456,6 +487,28 @@ async function handleShopeeAutoDraft(info, tab) {
 
     const p = extRes.product;
     const accountId = cfg.defaultAccountId || 'acc_01';
+
+    // Fetch Shopee product image as reference photo for Gemini All-in-One mode.
+    let referenceImage = null;
+    if (p.image_url) {
+      try {
+        const { blob } = await fetchFirstOk(shopeeCandidates(p.image_url));
+        const uploadable = await ensureUploadable(blob);
+        const buf = new Uint8Array(await uploadable.arrayBuffer());
+        let binary = '';
+        for (let i = 0; i < buf.length; i += 0x8000) {
+          binary += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+        }
+        referenceImage = {
+          dataUrl: `data:${uploadable.type};base64,${btoa(binary)}`,
+          mimeType: uploadable.type,
+          filename: 'shopee-product.jpg',
+        };
+      } catch {
+        referenceImage = null;
+      }
+    }
+
     const briefLines = [
       `Produk Shopee: ${p.title}`,
       p.price ? `Harga: ${p.price}` : '',
@@ -467,11 +520,14 @@ async function handleShopeeAutoDraft(info, tab) {
 
     chrome.action.setBadgeBackgroundColor({ color: '#F59E0B' });
     chrome.action.setBadgeText({ text: '…' });
-    await notifyTab(tab.id, { ok: true, message: 'Membuat caption di Gemini & gambar di Google Flow…' });
+    const modeLabel = (cfg.imageMode || 'gemini') === 'gemini' ? 'Gemini (All-in-One)' : 'Gemini + Google Flow';
+    await notifyTab(tab.id, { ok: true, message: `Membuat caption & gambar via ${modeLabel}…` });
 
     const genRes = await handleGenerate(
       {
         jobId: `shopee-${Date.now().toString(36)}`,
+        imageMode: cfg.imageMode || 'gemini',
+        referenceImage,
         account: {
           account_id: accountId,
           handle: '',

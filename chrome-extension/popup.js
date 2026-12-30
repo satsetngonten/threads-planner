@@ -125,6 +125,7 @@ async function init() {
     defaultAccountId: '',
     flowUrl: DEFAULT_FLOW_URL,
     dashboardUrl: DEFAULT_DASHBOARD_URL,
+    imageMode: 'gemini',
     quickBrief: '',
     pendingDraft: null,
     lastAutoError: null,
@@ -153,6 +154,7 @@ async function init() {
     });
   }
 
+  $('imageMode').value = data.imageMode || 'gemini';
   $('flowUrl').value = data.flowUrl || DEFAULT_FLOW_URL;
   $('r2UploadUrl').value = data.r2UploadUrl || DEFAULT_R2_URL;
   $('r2UploadApiKey').value = data.r2UploadApiKey || '';
@@ -181,6 +183,7 @@ async function init() {
 
   $('cfgForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const imageMode = $('imageMode').value === 'flow' ? 'flow' : 'gemini';
     const flowUrl = $('flowUrl').value.trim() || DEFAULT_FLOW_URL;
     const r2UploadUrl = ($('r2UploadUrl').value.trim() || DEFAULT_R2_URL).replace(/\/+$/, '');
     const r2UploadApiKey = $('r2UploadApiKey').value.trim();
@@ -197,7 +200,7 @@ async function init() {
       setStatus('status', 'Google Flow URL tidak valid.', 'err');
       return;
     }
-    await chrome.storage.local.set({ flowUrl, r2UploadUrl, r2UploadApiKey, defaultAccountId });
+    await chrome.storage.local.set({ imageMode, flowUrl, r2UploadUrl, r2UploadApiKey, defaultAccountId });
     setStatus('status', 'Konfigurasi tersimpan ✓', 'ok');
     setTimeout(() => setStatus('status', ''), 2500);
   });

@@ -316,16 +316,131 @@
     });
   }
 
-  async function runGeminiGenerate(msg) {
-    const { account, project, selectors, timeouts } = msg;
-    const inputEl = await waitForElement(selectors.input, 20000);
-    const prevCount = queryAll(selectors.responseContainer).length;
-    const prompt = buildPrompt(account, project);
+  async function dataUrlToFile(dataUrl, filename = 'product-ref.jpg', mimeType = 'image/jpeg') {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    return new File([blob], filename, { type: mimeType || blob.type || 'image/jpeg' });
+  }
 
-    await setInputText(inputEl, prompt);
-    await sleep(400);
+  async function attachReferenceImage(inputEl, refImg) {
+    if (!refImg?.dataUrl) return false;
+    try {
+      const file = await dataUrlToFile(refImg.dataUrl, refImg.filename || 'product-ref.jpg', refImg.mimeType);
+      inputEl.focus();
 
-    // Wait up to 3s for Gemini's Send button to become enabled after inserting multiline text.
+      // 1) Synthetic paste event with File (Gemini Web natively attaches pasted images).
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      const pasteEvt = new ClipboardEvent('paste', {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dt,
+      });
+      inputEl.dispatchEvent(pasteEvt);
+      await sleep(1000);
+
+      // Check if an attachment thumbnail preview appeared inside the composer area.
+      const hasPreview = () =>
+        !!document.querySelector(
+          'uploader-file-preview, .file-preview-container, img[src^="blob:"][alt*="preview" i], img[src^="data:image/"]',
+        );
+      if (hasPreview()) return true;
+
+      // 2) Fallback: set directly on any existing <input type="file"> accepting images.
+      const fileInputs = [...document.querySelectorAll('input[type="file"]')].filter((el) => {
+        const acc = (el.getAttribute('accept') || '').toLowerCase();
+        return !acc || acc.includes('image') || acc.includes('*/*');
+      });
+      if (fileInputs.length) {
+        const dt2 = new DataTransfer();
+        dt2.items.add(file);
+        fileInputs[0].files = dt2.files;
+        fileInputs[0].dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(1200);
+        return true;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function collectLargeImages(root = document, minSize = 300) {
+    const found = new Map();
+    for (const img of root.querySelectorAll('img')) {
+      if (!img.src || !img.complete) continue;
+      if (img.naturalWidth < minSize || img.naturalHeight < minSize) continue;
+      if (!found.has(img.src)) found.set(img.src, img);
+    }
+    return found;
+  }
+
+  async function extractImagePayload(img) {
+    const src = img.src;
+    if (src.startsWith('data:image/')) return { dataUrl: src };
+    try {
+      const res = await fetch(src, { credentials: 'include' });
+      if (res.ok) {
+        const blob = await res.blob();
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('FileReader gagal'));
+          reader.readAsDataURL(blob);
+        });
+        return { dataUrl };
+      }
+    } catch {
+      /* fallback */
+    }
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      return { dataUrl: canvas.toDataURL('image/png') };
+    } catch {
+      return { url: src };
+    }
+  }
+
+  function waitForGeneratedImage(selectors, prevResponseCount, existingSrcs, timeoutMs = 120000) {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const finish = (fn, val) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        clearInterval(poll);
+        obs.disconnect();
+        fn(val);
+      };
+
+      const check = () => {
+        if (done) return;
+        const responses = queryAll(selectors.responseContainer);
+        if (responses.length <= prevResponseCount) return;
+        const latest = responses[responses.length - 1];
+        const imgs = collectLargeImages(latest, 300);
+        for (const [src, img] of imgs.entries()) {
+          if (!existingSrcs.has(src)) {
+            finish(resolve, img);
+            return;
+          }
+        }
+      };
+
+      const obs = new MutationObserver(check);
+      obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+      const poll = setInterval(check, 1000);
+      const timer = setTimeout(
+        () => finish(reject, new Error('Timeout menunggu gambar hasil generate di Gemini.')),
+        timeoutMs,
+      );
+    });
+  }
+
+  async function waitAndClickSend(inputEl, selectors) {
     let sendBtn = null;
     for (let i = 0; i < 15; i++) {
       const candidate = queryFirst(selectors.sendButton);
@@ -335,17 +450,32 @@
       }
       await sleep(200);
     }
+    if (sendBtn) sendBtn.click();
+    else inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+  }
 
-    if (sendBtn) {
-      sendBtn.click();
-    } else {
-      inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+  async function runGeminiGenerate(msg) {
+    const { account, project, selectors, timeouts, referenceImage, generateImageInGemini } = msg;
+    const inputEl = await waitForElement(selectors.input, 20000);
+    const prevCount = queryAll(selectors.responseContainer).length;
+    const prompt = buildPrompt(account, project);
+    const warnings = [];
+
+    // 1) Optionally attach the real Shopee reference photo before sending the thread prompt.
+    let refAttached = false;
+    if (referenceImage?.dataUrl) {
+      refAttached = await attachReferenceImage(inputEl, referenceImage);
+      if (!refAttached) warnings.push('Foto referensi Shopee gagal dilampirkan ke Gemini.');
     }
+
+    // 2) Send JSON thread prompt.
+    await setInputText(inputEl, prompt);
+    await sleep(400);
+    await waitAndClickSend(inputEl, selectors);
 
     const rawText = await waitForGeneration(selectors, prevCount, timeouts);
     const parsed = parseStrictJson(rawText);
 
-    const warnings = [];
     parsed.nodes.forEach((n, i) => {
       const b = byteLen(n?.text || '');
       const l = countLinks(n?.text || '');
@@ -353,7 +483,33 @@
       if (l > 5) warnings.push(`Node ${i + 1} dari Gemini punya ${l} link (> 5) — klik Auto-Split.`);
     });
 
-    return { ok: true, data: parsed, warnings };
+    // 3) Optionally generate a matching editorial product image in the SAME Gemini chat.
+    const images = [];
+    if (generateImageInGemini) {
+      try {
+        const imgInput = await waitForElement(selectors.input, 10000);
+        const existingSrcs = new Set(collectLargeImages(document, 300).keys());
+        const prevImgCount = queryAll(selectors.responseContainer).length;
+        const firstPrompt = parsed.nodes.flatMap((n) => n?.image_prompts || []).find((p) => typeof p === 'string' && p.trim());
+        const imgInstruction = refAttached
+          ? 'Berdasarkan foto produk referensi yang saya lampirkan di atas, buatkan 1 gambar foto editorial lifestyle baru yang SANGAT MIRIP dengan motif, warna, potongan, dan detail produk aslinya. Pencahayaan natural siang hari, latar bersih dan estetik khas Indonesia, rasio vertikal 4:5, tanpa teks, tanpa watermark, tanpa logo tambahan.'
+          : firstPrompt
+            ? `Buatkan 1 gambar berdasarkan deskripsi berikut (tanpa teks dan tanpa watermark): ${firstPrompt}`
+            : `Buatkan 1 foto editorial produk untuk "${parsed.title || project?.title || 'produk ini'}", pencahayaan natural, estetik, rasio vertikal 4:5, tanpa teks, tanpa watermark.`;
+
+        await setInputText(imgInput, imgInstruction);
+        await sleep(350);
+        await waitAndClickSend(imgInput, selectors);
+
+        const generatedImg = await waitForGeneratedImage(selectors, prevImgCount, existingSrcs, 120000);
+        await sleep(600);
+        images.push(await extractImagePayload(generatedImg));
+      } catch (err) {
+        warnings.push(`Gambar Gemini dilewati: ${err?.message || err}`);
+      }
+    }
+
+    return { ok: true, data: parsed, images, warnings };
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

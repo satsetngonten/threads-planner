@@ -34,6 +34,10 @@
     "128": "icons/icon128.png"
   },
   "externally_connectable": {
-    "matches": ["http://localhost:5173/*", "https://*.pages.dev/*"]
+    "matches": [
+      "http://localhost:5173/*",
+      "https://*.pages.dev/*",
+      "https://*.workers.dev/*"
+    ]
   }
 }

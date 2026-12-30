@@ -17,6 +17,8 @@ const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const MENU_ID = 'tp-clip-r2';
 const MENU_AUTO_ID = 'tp-shopee-auto-draft';
+const MENU_ADD_BUNDLE = 'tp-add-bundle';
+const BUNDLE_LIMIT = 10;
 const HISTORY_LIMIT = 30;
 
 const jobs = new Map();
@@ -348,8 +350,14 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
+      id: MENU_ADD_BUNDLE,
+      title: '+ Tambah ke Paket Threads (Carousel)',
+      contexts: ['page', 'image', 'selection'],
+      documentUrlPatterns: ['https://shopee.co.id/*'],
+    });
+    chrome.contextMenus.create({
       id: MENU_AUTO_ID,
-      title: 'Kirim Produk ke Threads Planner (Auto)',
+      title: 'Kirim 1 Produk ke Threads Planner (Auto)',
       contexts: ['page', 'image', 'selection'],
       documentUrlPatterns: ['https://shopee.co.id/*'],
     });
@@ -573,7 +581,249 @@ async function handleShopeeAutoDraft(info, tab) {
   }
 }
 
+async function blobToDataUrl(blob) {
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < buf.length; i += 0x8000) {
+    binary += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  }
+  return `data:${blob.type};base64,${btoa(binary)}`;
+}
+
+async function addToBundle(info, tab) {
+  try {
+    if (!tab?.id) throw new Error('Tab Shopee tidak ditemukan.');
+    await inject(tab.id, 'content-shopee.js');
+    const extRes = await sendToTab(tab.id, { type: 'TP_SHOPEE_EXTRACT', srcUrl: info.srcUrl || '' }, 10000);
+    if (!extRes?.ok || !extRes.product?.title) {
+      throw new Error(extRes?.error || 'Gagal membaca data produk Shopee.');
+    }
+    const p = extRes.product;
+    const { bundleItems = [] } = await chrome.storage.local.get({ bundleItems: [] });
+    if (bundleItems.some((x) => x.url === p.url && x.image_url === p.image_url)) {
+      await notifyTab(tab.id, { ok: true, message: `Sudah ada di Paket (${bundleItems.length}/${BUNDLE_LIMIT})` });
+      return;
+    }
+    if (bundleItems.length >= BUNDLE_LIMIT) {
+      throw new Error(`Keranjang Paket penuh (maks ${BUNDLE_LIMIT} produk).`);
+    }
+    const nextItem = {
+      id: `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      title: p.title,
+      label: p.title.slice(0, 40),
+      price: p.price || '',
+      url: p.url,
+      affiliate_url: '',
+      image_url: p.image_url || '',
+    };
+    const updated = [...bundleItems, nextItem];
+    await chrome.storage.local.set({ bundleItems: updated });
+    chrome.action.setBadgeBackgroundColor({ color: '#0095F6' });
+    chrome.action.setBadgeText({ text: String(updated.length) });
+    await notifyTab(tab.id, {
+      ok: true,
+      message: `+ Paket (${updated.length}/${BUNDLE_LIMIT}): ${nextItem.label}`,
+    });
+  } catch (err) {
+    await notifyTab(tab?.id, { ok: false, message: `Gagal tambah ke paket: ${err.message}` });
+  }
+}
+
+async function handleGenerateBundle({ preset = 'fashion', theme = '' } = {}) {
+  const stopKeepAlive = keepAlive();
+  const warnings = [];
+  try {
+    const [cfg, sel, stored] = await Promise.all([
+      getConfig(),
+      loadSelectors(),
+      chrome.storage.local.get({ bundleItems: [] }),
+    ]);
+    const items = Array.isArray(stored.bundleItems) ? stored.bundleItems : [];
+    if (!items.length) throw new Error('Keranjang Paket masih kosong.');
+
+    const r2 = { url: cfg.r2UploadUrl || DEFAULT_R2_URL, key: cfg.r2UploadApiKey };
+    const accountId = cfg.defaultAccountId || 'acc_01';
+
+    // 1) Fetch Shopee product images (used both as Gemini references AND R2 reply carousels).
+    const downloadedBlobs = [];
+    const referenceImages = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (!it.image_url) {
+        downloadedBlobs.push(null);
+        continue;
+      }
+      try {
+        const { blob } = await fetchFirstOk(shopeeCandidates(it.image_url));
+        const uploadable = await ensureUploadable(blob);
+        downloadedBlobs.push(uploadable);
+        if (referenceImages.length < 4) {
+          referenceImages.push({
+            dataUrl: await blobToDataUrl(uploadable),
+            mimeType: uploadable.type,
+            filename: `ref-${i + 1}.jpg`,
+          });
+        }
+      } catch (err) {
+        downloadedBlobs.push(null);
+        warnings.push(`Foto item ${i + 1} gagal diambil: ${err.message}`);
+      }
+    }
+
+    // 2) Run Gemini Web (hook + labels + 1 cohesive AI cover photo).
+    const gTab = await ensureTab(sel.gemini.url, sel.gemini.matchPattern, sel.timeouts.pageLoadMs, {
+      freshIfConversation: true,
+    });
+    await inject(gTab.id, 'content-gemini.js');
+    const gRes = await sendToTab(
+      gTab.id,
+      {
+        type: 'TP_GEMINI_BUNDLE',
+        preset,
+        theme,
+        items,
+        referenceImages,
+        selectors: sel.gemini,
+        timeouts: sel.timeouts,
+      },
+      sel.timeouts.geminiMs + 160000,
+    );
+    if (!gRes?.ok) throw new Error(`Gemini: ${gRes?.error || 'tidak merespons'}`);
+    (gRes.warnings || []).forEach((w) => warnings.push(w));
+
+    const ai = gRes.data || {};
+    const labelMap = new Map();
+    if (Array.isArray(ai.items)) {
+      ai.items.forEach((x) => {
+        const idx = Number(x?.index);
+        if (idx >= 1 && x?.short_label) labelMap.set(idx, String(x.short_label).trim());
+      });
+    }
+
+    // 3) Upload AI cover image to R2 (for Node 1).
+    const coverMedia = [];
+    if (Array.isArray(gRes.images) && gRes.images.length) {
+      if (!r2.key) {
+        warnings.push('UPLOAD_API_KEY kosong — foto cover AI tidak diupload ke R2.');
+      } else {
+        try {
+          const coverBlob = await payloadToBlob(gRes.images[0]);
+          const up = await uploadToR2(r2, accountId, coverBlob);
+          coverMedia.push(up.url);
+        } catch (err) {
+          warnings.push(`Upload foto cover gagal: ${err.message}`);
+        }
+      }
+    }
+
+    // 4) Upload original Shopee product images to R2 in exact item order.
+    const itemR2Urls = [];
+    if (!r2.key) {
+      warnings.push('UPLOAD_API_KEY kosong — foto produk Shopee tidak diupload ke R2.');
+      for (let i = 0; i < items.length; i++) itemR2Urls.push('');
+    } else {
+      for (let i = 0; i < items.length; i++) {
+        if (!downloadedBlobs[i]) {
+          itemR2Urls.push('');
+          continue;
+        }
+        try {
+          const up = await uploadToR2(r2, accountId, downloadedBlobs[i]);
+          itemR2Urls.push(up.url);
+        } catch (err) {
+          itemR2Urls.push('');
+          warnings.push(`Upload R2 item ${i + 1} gagal: ${err.message}`);
+        }
+      }
+    }
+
+    // 5) Build deterministic multi-node thread: Node 1 = Hook + AI Cover, Node 2..N = 5 items each + real Shopee carousel.
+    const chunks = [];
+    for (let i = 0; i < items.length; i += 5) {
+      chunks.push(items.slice(i, i + 5).map((item, j) => ({ item, num: i + j + 1, r2Url: itemR2Urls[i + j] })));
+    }
+    const totalNodes = 1 + chunks.length;
+
+    const defaultHooks = {
+      fashion: `MIX & MATCH OUTFIT${theme ? ` ${theme.toUpperCase()}` : ''}✨\nRekomendasi ${items.length} item kece yang gampang dipadupadankan. Aku spill semua link-nya di bawah ya 👇`,
+      furniture: `BISA HEMAT JUTAAN💸\nIni ${items.length} rekomendasi isi ruangan estetik budget ramah kantong${theme ? ` buat ${theme}` : ''}. Catet baik-baik ya 👇`,
+      skincare: `JANGAN ASAL CHECKOUT!\nIni ${items.length} produk pilihan rating tinggi yang worth it banget${theme ? ` buat ${theme}` : ''}. Link aku taruh di bawah 👇`,
+      custom: `REKOMENDASI ${items.length} ITEM PILIHAN✨\nSemuanya udah aku kumpulin rapi biar gampang checkout${theme ? ` (${theme})` : ''}. Cek di bawah ya 👇`,
+    };
+    const hookText = `${String(ai.hook || defaultHooks[preset] || defaultHooks.custom).trim()}\n\n(1/${totalNodes})`;
+
+    const nodes = [
+      {
+        step: 1,
+        text: hookText,
+        media_urls: coverMedia.length ? coverMedia : itemR2Urls.filter(Boolean).slice(0, 2),
+        image_prompts: [],
+      },
+    ];
+
+    chunks.forEach((chunk, ci) => {
+      const lines = chunk.map(({ item, num }) => {
+        const label = (labelMap.get(num) || item.label || item.title).slice(0, 48);
+        const link = (item.affiliate_url || item.url || '').trim();
+        return `${num}. ${label}\n${link}`;
+      });
+      if (ci === 0) lines.unshift('Aku spill semua disini ya ✨');
+      const nodeText = `${lines.join('\n\n')}\n\n(${ci + 2}/${totalNodes})`;
+      nodes.push({
+        step: ci + 2,
+        text: nodeText,
+        media_urls: chunk.map((x) => x.r2Url).filter(Boolean),
+        image_prompts: [],
+      });
+    });
+
+    const presetTitle =
+      preset === 'fashion'
+        ? 'Paket Fashion Mix & Match'
+        : preset === 'furniture'
+          ? 'Paket Furniture Estetik'
+          : preset === 'skincare'
+            ? 'Paket Skincare Pilihan'
+            : 'Paket Rekomendasi Shopee';
+
+    const pendingDraft = {
+      id: `bundle-${Date.now().toString(36)}`,
+      account_id: accountId,
+      createdAt: Date.now(),
+      data: {
+        title: String(ai.title || `${presetTitle}${theme ? ` — ${theme}` : ''}`).slice(0, 120),
+        topic_tag: String(ai.topic_tag || presetTitle).replace(/[.&]/g, '').slice(0, 50),
+        nodes,
+      },
+      warnings,
+      product: { title: `${items.length} item (${preset})` },
+    };
+
+    await chrome.storage.local.set({ pendingDraft, bundleItems: [], lastAutoError: null });
+    chrome.action.setBadgeBackgroundColor({ color: '#22C55E' });
+    chrome.action.setBadgeText({ text: '1' });
+    await openOrFocusDashboard(cfg.dashboardUrl);
+    return { ok: true, pendingDraft, warnings };
+  } catch (err) {
+    chrome.action.setBadgeBackgroundColor({ color: '#FF453A' });
+    chrome.action.setBadgeText({ text: '!' });
+    await chrome.storage.local.set({ lastAutoError: { message: err.message, at: Date.now() } });
+    return { ok: false, error: err.message };
+  } finally {
+    stopKeepAlive();
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === 'GENERATE_BUNDLE') {
+    handleGenerateBundle(msg).then(sendResponse);
+    return true;
+  }
+  return false;
+});
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === MENU_ID) clipImage(info, tab);
   if (info.menuItemId === MENU_AUTO_ID) handleShopeeAutoDraft(info, tab);
+  if (info.menuItemId === MENU_ADD_BUNDLE) addToBundle(info, tab);
 });

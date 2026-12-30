@@ -114,6 +114,83 @@ function renderHistory(items = []) {
   }
 }
 
+function renderBundle(items = []) {
+  $('bundleCount').textContent = String(items.length);
+  $('genBundleBtn').disabled = items.length === 0;
+  const root = $('bundleList');
+  root.textContent = '';
+
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = 'Buka produk di shopee.co.id → klik kanan → "+ Tambah ke Paket Threads".';
+    root.appendChild(empty);
+    return;
+  }
+
+  items.forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = 'bundle-item';
+
+    if (item.image_url) {
+      const img = document.createElement('img');
+      img.className = 'history-thumb';
+      img.src = item.image_url;
+      img.alt = '';
+      row.appendChild(img);
+    }
+
+    const fields = document.createElement('div');
+    fields.className = 'bundle-fields';
+
+    const labelInput = document.createElement('input');
+    labelInput.type = 'text';
+    labelInput.className = 'bundle-input';
+    labelInput.placeholder = `${idx + 1}. Label singkat`;
+    labelInput.value = item.label || item.title || '';
+    labelInput.addEventListener('change', async () => {
+      const { bundleItems = [] } = await chrome.storage.local.get({ bundleItems: [] });
+      if (bundleItems[idx]) {
+        bundleItems[idx].label = labelInput.value.trim();
+        await chrome.storage.local.set({ bundleItems });
+      }
+    });
+
+    const linkInput = document.createElement('input');
+    linkInput.type = 'url';
+    linkInput.className = 'bundle-input mono';
+    linkInput.placeholder = 'Link afiliasi s.shopee.co.id/...';
+    linkInput.value = item.affiliate_url || '';
+    linkInput.addEventListener('change', async () => {
+      const { bundleItems = [] } = await chrome.storage.local.get({ bundleItems: [] });
+      if (bundleItems[idx]) {
+        bundleItems[idx].affiliate_url = linkInput.value.trim();
+        await chrome.storage.local.set({ bundleItems });
+      }
+    });
+
+    fields.appendChild(labelInput);
+    fields.appendChild(linkInput);
+    row.appendChild(fields);
+
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'btn btn-secondary bundle-remove';
+    rm.textContent = '×';
+    rm.title = 'Hapus item';
+    rm.addEventListener('click', async () => {
+      const { bundleItems = [] } = await chrome.storage.local.get({ bundleItems: [] });
+      const next = bundleItems.filter((_, k) => k !== idx);
+      await chrome.storage.local.set({ bundleItems: next });
+      chrome.action.setBadgeText({ text: next.length ? String(next.length) : '' });
+      renderBundle(next);
+    });
+    row.appendChild(rm);
+
+    root.appendChild(row);
+  });
+}
+
 async function init() {
   const extId = chrome.runtime.id || '—';
   $('extId').textContent = extId;
@@ -127,9 +204,46 @@ async function init() {
     dashboardUrl: DEFAULT_DASHBOARD_URL,
     imageMode: 'gemini',
     quickBrief: '',
+    bundleItems: [],
+    bundlePreset: 'fashion',
+    bundleTheme: '',
     pendingDraft: null,
     lastAutoError: null,
     clipHistory: [],
+  });
+
+  $('bundlePreset').value = data.bundlePreset || 'fashion';
+  $('bundleTheme').value = data.bundleTheme || '';
+  renderBundle(data.bundleItems);
+
+  $('bundlePreset').addEventListener('change', () => {
+    chrome.storage.local.set({ bundlePreset: $('bundlePreset').value });
+  });
+  $('bundleTheme').addEventListener('input', () => {
+    chrome.storage.local.set({ bundleTheme: $('bundleTheme').value });
+  });
+
+  $('clearBundleBtn').addEventListener('click', async () => {
+    await chrome.storage.local.set({ bundleItems: [] });
+    chrome.action.setBadgeText({ text: '' });
+    renderBundle([]);
+    setStatus('bundleStatus', 'Keranjang paket dikosongkan.');
+  });
+
+  $('genBundleBtn').addEventListener('click', async () => {
+    const preset = $('bundlePreset').value || 'fashion';
+    const theme = $('bundleTheme').value.trim();
+    $('genBundleBtn').disabled = true;
+    setStatus('bundleStatus', 'Menyusun hook, generate cover AI & upload foto R2…');
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'GENERATE_BUNDLE', preset, theme });
+      if (!res?.ok) throw new Error(res?.error || 'Gagal membuat paket.');
+      setStatus('bundleStatus', 'Paket siap direview di Dashboard ✓', 'ok');
+      renderBundle([]);
+    } catch (err) {
+      setStatus('bundleStatus', `Gagal: ${err.message}`, 'err');
+      $('genBundleBtn').disabled = false;
+    }
   });
 
   if (data.lastAutoError?.message) {

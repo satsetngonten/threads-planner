@@ -512,11 +512,148 @@
     return { ok: true, data: parsed, images, warnings };
   }
 
+  function buildBundlePrompt(preset, theme, items) {
+    const presetGuide = {
+      fashion:
+        'Format: FASHION MIX & MATCH (contoh hook viral: "FIX GAK BINGUNG LAGI✨ Mix & match outfit [acara] yang kelihatan mahal padahal ramah kantong. Semua link aku spill di bawah ya 👇").',
+      furniture:
+        'Format: FURNITURE / HOME LIVING (contoh hook viral: "BISA HEMAT JUTAAN💸 Ketemu rekomendasi isi ruangan estetik budget ramah kantong. Catet baik-baik ya list-nya 👇").',
+      skincare:
+        'Format: SKINCARE / BEAUTY (contoh hook viral: "Stop asal checkout! Ini paket skincare pilihan rating tinggi yang beneran worth it buat dicoba 👇").',
+      custom:
+        'Format: PAKET KURASI PRODUK (buat hook singkat, jujur, bikin penasaran & ingin simpan/checkout).',
+    };
+    const itemList = items
+      .map((it, i) => `${i + 1}. ${it.label || it.title}${it.price ? ` (${it.price})` : ''}`)
+      .join('\n');
+
+    return [
+      'Kamu copywriter Threads Indonesia spesialis afiliasi Shopee dengan CTR tinggi.',
+      presetGuide[preset] || presetGuide.custom,
+      theme ? `Tema / Acara / Target: ${theme}` : '',
+      '',
+      `Daftar ${items.length} produk dalam paket:`,
+      itemList,
+      '',
+      'TUGAS:',
+      '- Buat `hook` untuk Node 1 (Root Post): 2-3 baris singkat, menarik, memicu save & klik komentar, TANPA link eksternal, diakhiri ajakan cek balasan (mis. "Aku spill semua di bawah ya 👇").',
+      '- Buat `title` internal singkat dan `topic_tag` (1-50 karakter, tanpa titik "." dan tanpa "&").',
+      '- Untuk setiap item, buat `short_label` padat (maks 35 karakter, contoh: "Atasan — Kemeja Batik" atau "Dipan & Kasur — Zinus").',
+      '- Balas HANYA 1 blok kode ```json valid:',
+      '```json',
+      '{',
+      '  "title": "Judul paket singkat",',
+      '  "topic_tag": "Tag tanpa titik dan &",',
+      '  "hook": "Hook 2-3 baris tanpa link...",',
+      '  "items": [',
+      '    { "index": 1, "short_label": "Label singkat produk 1" }',
+      '  ]',
+      '}',
+      '```',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  function buildBundleCoverInstruction(preset, theme) {
+    const t = theme ? ` untuk tema "${theme}"` : '';
+    if (preset === 'fashion') {
+      return `Berdasarkan foto-foto produk fashion referensi yang saya lampirkan, buatkan 1 foto flat-lay outfit lengkap yang rapi dan estetik${t}. Susun semua item (atasan, bawahan, tas, sepatu, aksesori) di atas permukaan netral hangat (karpet abu-abu/krem atau lantai kayu), pencahayaan natural siang hari, rasio vertikal 4:5, foto sangat mirip produk asli, TANPA teks, TANPA watermark, TANPA logo tambahan.`;
+    }
+    if (preset === 'furniture') {
+      return `Berdasarkan foto-foto produk furniture/rumah referensi yang saya lampirkan, buatkan 1 foto interior ruangan modern minimalis estetik${t} yang memadukan produk-produk tersebut secara harmonis. Pencahayaan natural hangat, komposisi seperti majalah desain rumah, rasio vertikal 4:5, sangat mirip bentuk & warna produk asli, TANPA teks, TANPA watermark, TANPA logo tambahan.`;
+    }
+    if (preset === 'skincare') {
+      return `Berdasarkan foto-foto produk skincare/beauty referensi yang saya lampirkan, buatkan 1 foto estetis meja rias/vanity flat-lay yang menampilkan semua produk secara rapi dan mewah${t}. Latar marmer/krem lembut, pencahayaan natural siang hari, rasio vertikal 4:5, sangat mirip kemasan produk asli, TANPA teks, TANPA watermark, TANPA logo tambahan.`;
+    }
+    return `Berdasarkan foto-foto produk referensi yang saya lampirkan, buatkan 1 foto kolase/editorial flat-lay yang menyatukan seluruh produk secara rapi, bersih, dan estetik${t}. Pencahayaan natural siang hari, rasio vertikal 4:5, sangat mirip produk asli, TANPA teks, TANPA watermark, TANPA logo tambahan.`;
+  }
+
+  function parseBundleJson(rawText) {
+    const text = String(rawText || '').trim();
+    const candidates = [];
+    const fenceRe = /```(?:json)?\s*([\s\S]*?)```/gi;
+    let m;
+    while ((m = fenceRe.exec(text)) !== null) candidates.push(m[1].trim());
+    const firstBrace = text.indexOf('{');
+    const lastBrace = text.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) candidates.push(text.slice(firstBrace, lastBrace + 1));
+    candidates.push(text);
+    for (const c of candidates) {
+      try {
+        const parsed = JSON.parse(c);
+        if (parsed && typeof parsed === 'object' && (parsed.hook || parsed.title || Array.isArray(parsed.items))) {
+          return parsed;
+        }
+      } catch {
+        /* try next */
+      }
+    }
+    throw new Error('Gagal mem-parse JSON paket dari Gemini.');
+  }
+
+  async function runGeminiBundle(msg) {
+    const { preset = 'custom', theme = '', items = [], referenceImages = [], selectors, timeouts } = msg;
+    const inputEl = await waitForElement(selectors.input, 20000);
+    const prevCount = queryAll(selectors.responseContainer).length;
+    const warnings = [];
+
+    // 1) Generate hook, title, topic_tag & concise labels.
+    await setInputText(inputEl, buildBundlePrompt(preset, theme, items));
+    await sleep(400);
+    await waitAndClickSend(inputEl, selectors);
+
+    let parsed = null;
+    try {
+      const rawText = await waitForGeneration(selectors, prevCount, timeouts);
+      parsed = parseBundleJson(rawText);
+    } catch (err) {
+      warnings.push(`Hook Gemini fallback dipakai: ${err?.message || err}`);
+    }
+
+    // 2) Attach up to 4 Shopee reference images and generate 1 cohesive cover photo.
+    const images = [];
+    try {
+      const imgInput = await waitForElement(selectors.input, 10000);
+      let attachedCount = 0;
+      for (const ref of referenceImages.slice(0, 4)) {
+        const ok = await attachReferenceImage(imgInput, ref);
+        if (ok) attachedCount += 1;
+        await sleep(300);
+      }
+      if (!attachedCount && referenceImages.length) {
+        warnings.push('Foto referensi paket gagal dilampirkan ke Gemini.');
+      }
+
+      const existingSrcs = new Set(collectLargeImages(document, 300).keys());
+      const prevImgCount = queryAll(selectors.responseContainer).length;
+      await setInputText(imgInput, buildBundleCoverInstruction(preset, theme));
+      await sleep(400);
+      await waitAndClickSend(imgInput, selectors);
+
+      const generatedImg = await waitForGeneratedImage(selectors, prevImgCount, existingSrcs, 140000);
+      await sleep(600);
+      images.push(await extractImagePayload(generatedImg));
+    } catch (err) {
+      warnings.push(`Foto cover AI dilewati: ${err?.message || err}`);
+    }
+
+    return { ok: true, data: parsed, images, warnings };
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (msg?.type !== 'TP_GEMINI_GENERATE') return false;
-    runGeminiGenerate(msg)
-      .then(sendResponse)
-      .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
-    return true;
+    if (msg?.type === 'TP_GEMINI_GENERATE') {
+      runGeminiGenerate(msg)
+        .then(sendResponse)
+        .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
+      return true;
+    }
+    if (msg?.type === 'TP_GEMINI_BUNDLE') {
+      runGeminiBundle(msg)
+        .then(sendResponse)
+        .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
+      return true;
+    }
+    return false;
   });
 })();

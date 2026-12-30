@@ -35,9 +35,12 @@
     "codeBlock": ["code-block code", "pre code", "code[data-test-id='code-content']", "pre"]
   },
   "flow": {
-    "url": "https://labs.google/fx/tools/flow",
-    "matchPattern": "https://labs.google/*",
+    "url": "https://flow.google.com/",
+    "matchPattern": ["https://flow.google.com/*", "https://labs.google/*"],
     "promptInput": [
+      "textarea[placeholder*='What do you want to create' i]",
+      "[role='textbox'][contenteditable='true'][aria-placeholder*='create' i]",
+      "div[contenteditable='true'][data-placeholder*='create' i]",
       "textarea#PINHOLE_TEXT_AREA_ELEMENT_ID",
       "textarea[placeholder*='prompt' i]",
       "textarea[aria-label*='prompt' i]",

@@ -188,7 +188,7 @@ export default function Composer({ account, project, initialDraft, settings, onS
     const prompt =
       existingPrompt ||
       `Photorealistic editorial product photography of ${topic}, natural soft daylight, clean aesthetic background, 4:5 vertical framing, high detail, no text, no watermark, no brand logos.`;
-    copyAndOpen('https://labs.google/fx/tools/flow', prompt, 'Google Flow');
+    copyAndOpen('https://flow.google.com/', prompt, 'Google Flow');
   }
 
   async function handleGenerate() {

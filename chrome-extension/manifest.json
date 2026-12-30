@@ -7,6 +7,7 @@
   "permissions": ["activeTab", "scripting", "storage", "contextMenus", "tabs"],
   "host_permissions": [
     "https://gemini.google.com/*",
+    "https://flow.google.com/*",
     "https://labs.google/*",
     "https://shopee.co.id/*",
     "https://threads-r2-uploader.satset-ngonten.workers.dev/*",

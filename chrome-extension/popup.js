@@ -1,6 +1,6 @@
 const DEFAULT_R2_URL = 'https://threads-r2-uploader.satset-ngonten.workers.dev';
 const DEFAULT_GEMINI_URL = 'https://gemini.google.com/app';
-const DEFAULT_FLOW_URL = 'https://labs.google/fx/tools/flow';
+const DEFAULT_FLOW_URL = 'https://flow.google.com/';
 const DEFAULT_DASHBOARD_URL = 'https://threads-planner.satset-ngonten.workers.dev';
 
 const $ = (id) => document.getElementById(id);
@@ -175,7 +175,7 @@ async function init() {
     const flowUrl = ($('flowUrl').value.trim() || DEFAULT_FLOW_URL);
     const prompt = buildFlowPrompt($('quickBrief').value);
     await copyText(prompt);
-    await openOrFocusTab(flowUrl, 'https://labs.google/*');
+    await openOrFocusTab(flowUrl, ['https://flow.google.com/*', 'https://labs.google/*']);
     setStatus('quickStatus', 'Prompt gambar disalin — tinggal Cmd+V di Google Flow ✓', 'ok');
   });
 

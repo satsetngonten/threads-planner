@@ -11,7 +11,7 @@
  */
 
 const DEFAULT_R2_URL = 'https://threads-r2-uploader.satset-ngonten.workers.dev';
-const DEFAULT_FLOW_URL = 'https://labs.google/fx/tools/flow';
+const DEFAULT_FLOW_URL = 'https://flow.google.com/';
 const DEFAULT_DASHBOARD_URL = 'https://threads-planner.satset-ngonten.workers.dev';
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
@@ -226,34 +226,38 @@ async function handleGenerate(msg, sender) {
       warnings.push('UPLOAD_API_KEY kosong — gambar Flow dilewati. Prompt gambar tetap disertakan.');
     } else if (jobsToRun.length) {
       update('flow', 'Membuka Google Flow…');
-      const flowTargetUrl = stored.flowUrl || sel.flow.url;
-      const fTab = await ensureTab(flowTargetUrl, sel.flow.matchPattern, sel.timeouts.pageLoadMs);
-      await inject(fTab.id, 'content-flow.js');
-      for (let i = 0; i < jobsToRun.length; i++) {
-        const { idx, prompt } = jobsToRun[i];
-        update('flow', `Google Flow: gambar ${i + 1}/${jobsToRun.length} (Node ${idx + 1})…`);
-        try {
-          const r = await sendToTab(
-            fTab.id,
-            {
-              type: 'TP_FLOW_GENERATE',
-              prompt,
-              selectors: sel.flow,
-              timeouts: sel.timeouts,
-              count: sel.flow.imagesPerPrompt || 1,
-            },
-            sel.timeouts.flowMs + 20000,
-          );
-          if (!r?.ok) throw new Error(r?.error || 'Flow tidak merespons');
-          for (const img of r.images || []) {
-            update('upload', `Upload ke R2: Node ${idx + 1}…`);
-            const blob = await payloadToBlob(img);
-            const up = await uploadToR2(r2, account.account_id, blob);
-            thread.nodes[idx].media_urls.push(up.url);
+      try {
+        const flowTargetUrl = stored.flowUrl || sel.flow.url;
+        const fTab = await ensureTab(flowTargetUrl, sel.flow.matchPattern, sel.timeouts.pageLoadMs);
+        await inject(fTab.id, 'content-flow.js');
+        for (let i = 0; i < jobsToRun.length; i++) {
+          const { idx, prompt } = jobsToRun[i];
+          update('flow', `Google Flow: gambar ${i + 1}/${jobsToRun.length} (Node ${idx + 1})…`);
+          try {
+            const r = await sendToTab(
+              fTab.id,
+              {
+                type: 'TP_FLOW_GENERATE',
+                prompt,
+                selectors: sel.flow,
+                timeouts: sel.timeouts,
+                count: sel.flow.imagesPerPrompt || 1,
+              },
+              sel.timeouts.flowMs + 20000,
+            );
+            if (!r?.ok) throw new Error(r?.error || 'Flow tidak merespons');
+            for (const img of r.images || []) {
+              update('upload', `Upload ke R2: Node ${idx + 1}…`);
+              const blob = await payloadToBlob(img);
+              const up = await uploadToR2(r2, account.account_id, blob);
+              thread.nodes[idx].media_urls.push(up.url);
+            }
+          } catch (err) {
+            warnings.push(`Node ${idx + 1}: ${err.message}`);
           }
-        } catch (err) {
-          warnings.push(`Node ${idx + 1}: ${err.message}`);
         }
+      } catch (err) {
+        warnings.push(`Google Flow dilewati: ${err.message}`);
       }
     }
 

@@ -204,6 +204,17 @@
         text-align: center;
         padding: 8px 0;
       }
+      .shortcut-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .shortcut-btn {
+        width: 100%;
+        gap: 6px;
+        padding: 0 10px;
+      }
     </style>
   </head>
   <body>
@@ -227,7 +238,21 @@
         </div>
       </section>
 
+      <section class="card">
+        <label class="label" for="quickBrief">Quick Generate (Salin Prompt & Buka Tab)</label>
+        <input id="quickBrief" type="text" placeholder="Topik / produk (mis. sunscreen lokal 50rb)" />
+        <div class="shortcut-row">
+          <button id="openGeminiBtn" type="button" class="btn btn-primary shortcut-btn">Gemini Web ↗</button>
+          <button id="openFlowBtn" type="button" class="btn btn-secondary shortcut-btn">Google Flow ↗</button>
+        </div>
+        <div id="quickStatus" class="status" role="status" aria-live="polite"></div>
+      </section>
+
       <form id="cfgForm" class="card">
+        <div class="field">
+          <label class="label" for="flowUrl">Google Flow URL (opsional: URL project)</label>
+          <input id="flowUrl" type="url" placeholder="https://labs.google/fx/tools/flow" spellcheck="false" />
+        </div>
         <div class="field">
           <label class="label" for="r2UploadUrl">R2 Upload URL</label>
           <input id="r2UploadUrl" type="url" placeholder="https://threads-r2-uploader.satset-ngonten.workers.dev" spellcheck="false" />

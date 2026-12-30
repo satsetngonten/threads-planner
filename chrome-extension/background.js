@@ -11,6 +11,7 @@
  */
 
 const DEFAULT_R2_URL = 'https://threads-r2-uploader.satset-ngonten.workers.dev';
+const DEFAULT_FLOW_URL = 'https://labs.google/fx/tools/flow';
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const MENU_ID = 'tp-clip-r2';
@@ -30,7 +31,12 @@ async function loadSelectors() {
 }
 
 async function getConfig() {
-  return chrome.storage.local.get({ r2UploadUrl: DEFAULT_R2_URL, r2UploadApiKey: '', defaultAccountId: '' });
+  return chrome.storage.local.get({
+    r2UploadUrl: DEFAULT_R2_URL,
+    r2UploadApiKey: '',
+    defaultAccountId: '',
+    flowUrl: DEFAULT_FLOW_URL,
+  });
 }
 
 /** Keep the service worker alive while a long job is running (Chrome 110+). */
@@ -210,7 +216,8 @@ async function handleGenerate(msg, sender) {
       warnings.push('UPLOAD_API_KEY kosong — gambar Flow dilewati. Prompt gambar tetap disertakan.');
     } else if (jobsToRun.length) {
       update('flow', 'Membuka Google Flow…');
-      const fTab = await ensureTab(sel.flow.url, sel.flow.matchPattern, sel.timeouts.pageLoadMs);
+      const flowTargetUrl = stored.flowUrl || sel.flow.url;
+      const fTab = await ensureTab(flowTargetUrl, sel.flow.matchPattern, sel.timeouts.pageLoadMs);
       await inject(fTab.id, 'content-flow.js');
       for (let i = 0; i < jobsToRun.length; i++) {
         const { idx, prompt } = jobsToRun[i];

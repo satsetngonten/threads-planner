@@ -119,6 +119,49 @@ export default function Composer({ account, project, settings, onSave, onSaved, 
     );
   }
 
+  async function copyAndOpen(url, promptText, label) {
+    try {
+      await navigator.clipboard.writeText(promptText);
+      toast.success(`Prompt ${label} disalin — tinggal Cmd+V di tab yang terbuka ✓`);
+    } catch {
+      toast.warn(`Tab ${label} dibuka (salin prompt manual jika clipboard diblokir).`);
+    }
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  function handleOpenGemini() {
+    const mon = String(account.monetization_type || 'SHOPEE_ID').toUpperCase();
+    const lang = account.language || 'id';
+    const topic = draft.title.trim() || '[ISI TOPIK / PRODUK]';
+    const existing = draft.nodes.map((n) => n.text.trim()).filter(Boolean).join('\n---\n');
+    const prompt = [
+      'You are an expert Threads affiliate copywriter.',
+      `Account: @${account.handle} | Niche: ${account.niche || 'General'} | Monetization: ${mon} | Language: ${lang}`,
+      `Topic / Brief: ${topic}`,
+      draft.topic_tag ? `Preferred Topic Tag: ${draft.topic_tag}` : '',
+      existing ? `Existing draft:\n${existing}` : '',
+      '',
+      'STRICT CONSTRAINTS:',
+      '1. Output ONLY a valid JSON object inside a ```json code block.',
+      '2. Schema: { "title": "...", "topic_tag": "1-50 chars no . or &", "nodes": [{ "step": 1, "text": "<= 480 UTF-8 bytes, <= 5 URLs, NO URL in step 1", "image_prompts": ["English prompt for Google Flow AI"] }] }',
+      mon === 'AMAZON_GLOBAL'
+        ? '3. Use photorealistic editorial scene prompts only (NO Amazon product photos, NO #ad text — appended on publish).'
+        : '3. Node 1 = strong hook with zero links; Node 2..N = recommendations & soft CTA.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    copyAndOpen('https://gemini.google.com/app', prompt, 'Gemini Web');
+  }
+
+  function handleOpenFlow() {
+    const existingPrompt = draft.nodes.flatMap((n) => n.image_prompts || []).find((p) => p?.trim());
+    const topic = draft.title.trim() || account.niche || 'minimalist modern lifestyle product';
+    const prompt =
+      existingPrompt ||
+      `Photorealistic editorial product photography of ${topic}, natural soft daylight, clean aesthetic background, 4:5 vertical framing, high detail, no text, no watermark, no brand logos.`;
+    copyAndOpen('https://labs.google/fx/tools/flow', prompt, 'Google Flow');
+  }
+
   async function handleGenerate() {
     if (!settings.extensionId) {
       toast.error('Isi Extension ID di Settings untuk memakai Threads Planner Bridge.');
@@ -322,6 +365,12 @@ export default function Composer({ account, project, settings, onSave, onSaved, 
           </button>
           <button className="btn-secondary h-8 px-3.5" onClick={handleGenerate} disabled={busy}>
             {gen ? <Spinner size={15} /> : <Sparkles size={15} />} Generate via Extension
+          </button>
+          <button className="btn-secondary h-8 px-3.5" onClick={handleOpenGemini} disabled={busy} title="Salin prompt & buka Gemini Web">
+            <ExternalLink size={14} /> Gemini Web
+          </button>
+          <button className="btn-secondary h-8 px-3.5" onClick={handleOpenFlow} disabled={busy} title="Salin image prompt & buka Google Flow">
+            <ExternalLink size={14} /> Google Flow
           </button>
         </div>
       )}

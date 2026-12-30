@@ -1,6 +1,7 @@
 const DEFAULT_R2_URL = 'https://threads-r2-uploader.satset-ngonten.workers.dev';
 const DEFAULT_GEMINI_URL = 'https://gemini.google.com/app';
 const DEFAULT_FLOW_URL = 'https://labs.google/fx/tools/flow';
+const DEFAULT_DASHBOARD_URL = 'https://threads-planner.satset-ngonten.workers.dev';
 
 const $ = (id) => document.getElementById(id);
 
@@ -123,9 +124,28 @@ async function init() {
     r2UploadApiKey: '',
     defaultAccountId: '',
     flowUrl: DEFAULT_FLOW_URL,
+    dashboardUrl: DEFAULT_DASHBOARD_URL,
     quickBrief: '',
+    pendingDraft: null,
     clipHistory: [],
   });
+
+  if (data.pendingDraft?.data) {
+    $('pendingCard').style.display = 'block';
+    $('pendingTitle').textContent = data.pendingDraft.data.title || data.pendingDraft.product?.title || 'Draft Shopee baru';
+    $('openDashboardBtn').addEventListener('click', async () => {
+      const target = data.dashboardUrl || DEFAULT_DASHBOARD_URL;
+      const [existing] = await chrome.tabs.query({
+        url: ['https://threads-planner.satset-ngonten.workers.dev/*', 'http://localhost:5173/*', 'https://*.pages.dev/*'],
+      });
+      if (existing) {
+        await chrome.tabs.update(existing.id, { active: true });
+        await chrome.windows.update(existing.windowId, { focused: true }).catch(() => {});
+      } else {
+        await chrome.tabs.create({ url: target, active: true });
+      }
+    });
+  }
 
   $('flowUrl').value = data.flowUrl || DEFAULT_FLOW_URL;
   $('r2UploadUrl').value = data.r2UploadUrl || DEFAULT_R2_URL;

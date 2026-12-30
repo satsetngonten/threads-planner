@@ -5,7 +5,7 @@ import { tokenDaysLeft } from '../lib/metrics.js';
 import ProjectsTab from './ProjectsTab.jsx';
 import PerformanceTab from './PerformanceTab.jsx';
 
-export default function AccountDetail({ route, overview, settings, theme }) {
+export default function AccountDetail({ route, overview, settings, theme, incomingDraft, onConsumeIncomingDraft }) {
   const { data } = overview;
   if (!data) {
     return (
@@ -71,7 +71,13 @@ export default function AccountDetail({ route, overview, settings, theme }) {
       {route.tab === 'performa' ? (
         <PerformanceTab account={account} data={data} theme={theme} />
       ) : (
-        <ProjectsTab account={account} overview={overview} settings={settings} />
+        <ProjectsTab
+          account={account}
+          overview={overview}
+          settings={settings}
+          incomingDraft={incomingDraft}
+          onConsumeIncomingDraft={onConsumeIncomingDraft}
+        />
       )}
     </div>
   );

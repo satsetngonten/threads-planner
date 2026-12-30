@@ -48,13 +48,14 @@ function ProjectCard({ project, tz, selected, onSelect }) {
   );
 }
 
-export default function ProjectsTab({ account, overview, settings }) {
+export default function ProjectsTab({ account, overview, settings, incomingDraft, onConsumeIncomingDraft }) {
   const projects = useMemo(
     () => sortProjects(overview.data.projects.filter((p) => p.account_id === account.account_id)),
     [overview.data.projects, account.account_id],
   );
   const [filter, setFilter] = useState('ALL');
   const [selection, setSelection] = useState(() => (projects[0] ? { kind: 'existing', id: projects[0].project_id } : null));
+  const [prefill, setPrefill] = useState(null);
   const dirtyRef = useRef(false);
   const composerRef = useRef(null);
 
@@ -65,6 +66,17 @@ export default function ProjectsTab({ account, overview, settings }) {
     dirtyRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account.account_id]);
+
+  // Load any Shopee auto-draft handed over from the Chrome extension banner.
+  useEffect(() => {
+    if (!incomingDraft?.data) return;
+    const key = `ext-${incomingDraft.id}`;
+    setPrefill(incomingDraft);
+    setSelection({ kind: 'new', key });
+    dirtyRef.current = false;
+    onConsumeIncomingDraft?.();
+    requestAnimationFrame(() => composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }, [incomingDraft, onConsumeIncomingDraft]);
 
   const counts = useMemo(() => {
     const c = { ALL: projects.length };
@@ -82,6 +94,7 @@ export default function ProjectsTab({ account, overview, settings }) {
   function select(next) {
     if (!confirmLeave()) return;
     dirtyRef.current = false;
+    setPrefill(null);
     setSelection(next);
     if (window.matchMedia('(max-width: 1023px)').matches) {
       requestAnimationFrame(() => composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -134,12 +147,16 @@ export default function ProjectsTab({ account, overview, settings }) {
             key={composerKey}
             account={account}
             project={selectedProject}
+            initialDraft={selection?.kind === 'new' && prefill ? prefill : null}
             settings={settings}
             onSave={overview.saveProject}
             onDirtyChange={(d) => {
               dirtyRef.current = d;
             }}
-            onSaved={(projectId) => setSelection({ kind: 'existing', id: projectId })}
+            onSaved={(projectId) => {
+              setPrefill(null);
+              setSelection({ kind: 'existing', id: projectId });
+            }}
           />
         ) : (
           <EmptyState

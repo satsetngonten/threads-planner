@@ -41,6 +41,12 @@ export function sendToExtension(extensionId, message, timeoutMs = 15000) {
 
 export const pingExtension = (extensionId) => sendToExtension(extensionId, { type: 'PING' }, 5000);
 
+export const getPendingDraft = (extensionId) =>
+  sendToExtension(extensionId, { type: 'GET_PENDING_DRAFT' }, 5000);
+
+export const clearPendingDraft = (extensionId, id) =>
+  sendToExtension(extensionId, { type: 'CLEAR_PENDING_DRAFT', id }, 5000);
+
 /**
  * Sends GENERATE_THREAD and polls JOB_STATUS for progress updates.
  * Resolves with { data: { title, topic_tag, nodes: [{ step, text, image_prompts, media_urls }] }, warnings }.

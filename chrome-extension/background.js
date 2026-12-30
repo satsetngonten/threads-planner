@@ -12,9 +12,11 @@
 
 const DEFAULT_R2_URL = 'https://threads-r2-uploader.satset-ngonten.workers.dev';
 const DEFAULT_FLOW_URL = 'https://labs.google/fx/tools/flow';
+const DEFAULT_DASHBOARD_URL = 'https://threads-planner.satset-ngonten.workers.dev';
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const MENU_ID = 'tp-clip-r2';
+const MENU_AUTO_ID = 'tp-shopee-auto-draft';
 const HISTORY_LIMIT = 30;
 
 const jobs = new Map();
@@ -36,6 +38,7 @@ async function getConfig() {
     r2UploadApiKey: '',
     defaultAccountId: '',
     flowUrl: DEFAULT_FLOW_URL,
+    dashboardUrl: DEFAULT_DASHBOARD_URL,
   });
 }
 
@@ -279,6 +282,20 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
     case 'GENERATE_THREAD':
       handleGenerate(msg, sender).then(sendResponse);
       return true; // async response
+    case 'GET_PENDING_DRAFT':
+      chrome.storage.local.get({ pendingDraft: null }).then(({ pendingDraft }) => {
+        sendResponse({ ok: true, draft: pendingDraft || null });
+      });
+      return true;
+    case 'CLEAR_PENDING_DRAFT':
+      chrome.storage.local.get({ pendingDraft: null }).then(async ({ pendingDraft }) => {
+        if (!msg.id || pendingDraft?.id === msg.id) {
+          await chrome.storage.local.remove('pendingDraft');
+          chrome.action.setBadgeText({ text: '' });
+        }
+        sendResponse({ ok: true });
+      });
+      return true;
     default:
       sendResponse({ ok: false, error: `Tipe pesan tidak dikenal: ${msg?.type}` });
       return false;
@@ -288,6 +305,12 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
 // ------------------------------------------------- Shopee context-menu clip
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: MENU_AUTO_ID,
+      title: 'Kirim Produk ke Threads Planner (Auto)',
+      contexts: ['page', 'image', 'selection'],
+      documentUrlPatterns: ['https://shopee.co.id/*'],
+    });
     chrome.contextMenus.create({
       id: MENU_ID,
       title: 'Clip Image ke Threads Planner R2',
@@ -389,6 +412,99 @@ async function clipImage(info, tab) {
   }
 }
 
+async function openOrFocusDashboard(dashboardUrl) {
+  const target = (dashboardUrl || DEFAULT_DASHBOARD_URL).replace(/\/+$/, '');
+  const patterns = ['https://threads-planner.satset-ngonten.workers.dev/*', 'http://localhost:5173/*', 'https://*.pages.dev/*'];
+  try {
+    const originPattern = `${new URL(target).origin}/*`;
+    if (!patterns.includes(originPattern)) patterns.unshift(originPattern);
+  } catch {
+    /* ignore */
+  }
+  const tabs = await chrome.tabs.query({ url: patterns });
+  if (tabs.length) {
+    const tab = await chrome.tabs.update(tabs[0].id, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    return tab;
+  }
+  return chrome.tabs.create({ url: target, active: true });
+}
+
+async function handleShopeeAutoDraft(info, tab) {
+  const stopKeepAlive = keepAlive();
+  try {
+    const cfg = await getConfig();
+    if (!tab?.id) throw new Error('Tab Shopee tidak ditemukan.');
+    await notifyTab(tab.id, { ok: true, message: 'Mengambil data produk Shopee…' });
+
+    await inject(tab.id, 'content-shopee.js');
+    const extRes = await sendToTab(tab.id, { type: 'TP_SHOPEE_EXTRACT', srcUrl: info.srcUrl || '' }, 10000);
+    if (!extRes?.ok || !extRes.product?.title) {
+      throw new Error(extRes?.error || 'Gagal membaca data produk di halaman Shopee.');
+    }
+
+    const p = extRes.product;
+    const accountId = cfg.defaultAccountId || 'acc_01';
+    const briefLines = [
+      `Produk Shopee: ${p.title}`,
+      p.price ? `Harga: ${p.price}` : '',
+      p.rating ? `Rating: ${p.rating}` : '',
+      p.sold ? `Terjual: ${p.sold}` : '',
+      p.description ? `Ringkasan: ${p.description}` : '',
+      `Link produk (ganti dengan link afiliasi s.shopee.co.id bila perlu): ${p.url}`,
+    ].filter(Boolean);
+
+    chrome.action.setBadgeBackgroundColor({ color: '#F59E0B' });
+    chrome.action.setBadgeText({ text: '…' });
+    await notifyTab(tab.id, { ok: true, message: 'Membuat caption di Gemini & gambar di Google Flow…' });
+
+    const genRes = await handleGenerate(
+      {
+        jobId: `shopee-${Date.now().toString(36)}`,
+        account: {
+          account_id: accountId,
+          handle: '',
+          monetization_type: 'SHOPEE_ID',
+          language: 'id',
+          niche: 'Shopee Affiliate Indonesia',
+        },
+        project: {
+          title: p.title.slice(0, 80),
+          topic_tag: '',
+          thread_nodes_json: JSON.stringify([{ step: 1, text: briefLines.join('\n'), media_urls: [] }]),
+        },
+        r2Config: { r2UploadUrl: cfg.r2UploadUrl, r2UploadApiKey: cfg.r2UploadApiKey },
+      },
+      { tab },
+    );
+
+    if (!genRes?.ok) throw new Error(genRes?.error || 'Gagal generate thread.');
+
+    const pendingDraft = {
+      id: `draft-${Date.now().toString(36)}`,
+      account_id: accountId,
+      createdAt: Date.now(),
+      data: genRes.data,
+      warnings: genRes.warnings || [],
+      product: p,
+    };
+    await chrome.storage.local.set({ pendingDraft });
+
+    chrome.action.setBadgeBackgroundColor({ color: '#22C55E' });
+    chrome.action.setBadgeText({ text: '1' });
+    await notifyTab(tab.id, { ok: true, message: 'Draft siap direview di Dashboard ✓' });
+    await openOrFocusDashboard(cfg.dashboardUrl);
+  } catch (err) {
+    chrome.action.setBadgeBackgroundColor({ color: '#FF453A' });
+    chrome.action.setBadgeText({ text: '!' });
+    setTimeout(() => chrome.action.setBadgeText({ text: '' }), 4000);
+    await notifyTab(tab?.id, { ok: false, message: `Auto-draft gagal: ${err.message}` });
+  } finally {
+    stopKeepAlive();
+  }
+}
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === MENU_ID) clipImage(info, tab);
+  if (info.menuItemId === MENU_AUTO_ID) handleShopeeAutoDraft(info, tab);
 });

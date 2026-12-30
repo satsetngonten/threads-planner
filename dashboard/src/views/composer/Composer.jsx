@@ -28,7 +28,30 @@ import {
 import { formatDateTime, isoToLocalInput, localInputToISO, zoneLabel } from '../../lib/time.js';
 import NodeEditor from './NodeEditor.jsx';
 
-function toDraft(project, account) {
+function toDraft(project, account, initialDraft) {
+  if (!project && initialDraft?.data) {
+    const out = initialDraft.data;
+    const nodes = Array.isArray(out.nodes) && out.nodes.length
+      ? out.nodes.map((n) => ({
+          id: uid(),
+          text: String(n.text || ''),
+          media_urls: Array.isArray(n.media_urls) ? n.media_urls.filter((u) => /^https:\/\//.test(u)) : [],
+          image_prompts: Array.isArray(n.image_prompts) ? n.image_prompts : [],
+        }))
+      : [emptyNode()];
+    return {
+      project_id: newProjectId(),
+      title: String(out.title || initialDraft.product?.title || '').slice(0, 120),
+      topic_tag: String(out.topic_tag || '').replace(/[.&]/g, '').slice(0, 50),
+      scheduledLocal: '',
+      status: 'DRAFT',
+      nodes,
+      published_url: '',
+      published_at: '',
+      last_error: '',
+      isNew: true,
+    };
+  }
   return {
     project_id: project?.project_id || newProjectId(),
     title: project?.title || '',
@@ -46,18 +69,24 @@ function toDraft(project, account) {
 const snapshot = (d) =>
   JSON.stringify([d.title, d.topic_tag, d.scheduledLocal, d.nodes.map((n) => [n.text, n.media_urls])]);
 
-export default function Composer({ account, project, settings, onSave, onSaved, onDirtyChange }) {
+export default function Composer({ account, project, initialDraft, settings, onSave, onSaved, onDirtyChange }) {
   const toast = useToast();
   const tz = account.timezone;
   const isAmazon = account.monetization_type === 'AMAZON_GLOBAL';
 
-  const [draft, setDraft] = useState(() => toDraft(project, account));
+  const [draft, setDraft] = useState(() => toDraft(project, account, initialDraft));
   const [saving, setSaving] = useState(null);
   const [gen, setGen] = useState(null);
-  const savedRef = useRef(snapshot(draft));
+  const savedRef = useRef(initialDraft ? '' : snapshot(draft));
   const dirty = snapshot(draft) !== savedRef.current;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+
+  useEffect(() => {
+    if (!initialDraft?.warnings?.length) return;
+    initialDraft.warnings.forEach((w) => toast.warn(w));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     onDirtyChange?.(dirty);

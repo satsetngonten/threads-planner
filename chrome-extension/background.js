@@ -488,17 +488,19 @@ async function handleShopeeAutoDraft(info, tab) {
       warnings: genRes.warnings || [],
       product: p,
     };
-    await chrome.storage.local.set({ pendingDraft });
+    await chrome.storage.local.set({ pendingDraft, lastAutoError: null });
 
     chrome.action.setBadgeBackgroundColor({ color: '#22C55E' });
     chrome.action.setBadgeText({ text: '1' });
-    await notifyTab(tab.id, { ok: true, message: 'Draft siap direview di Dashboard ✓' });
     await openOrFocusDashboard(cfg.dashboardUrl);
+    await notifyTab(tab.id, { ok: true, message: 'Draft siap direview di Dashboard ✓' });
   } catch (err) {
     chrome.action.setBadgeBackgroundColor({ color: '#FF453A' });
     chrome.action.setBadgeText({ text: '!' });
     setTimeout(() => chrome.action.setBadgeText({ text: '' }), 4000);
-    await notifyTab(tab?.id, { ok: false, message: `Auto-draft gagal: ${err.message}` });
+    await chrome.storage.local.set({ lastAutoError: { message: err.message, at: Date.now() } });
+    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    await notifyTab(activeTab?.id || tab?.id, { ok: false, message: `Auto-draft gagal: ${err.message}` });
   } finally {
     stopKeepAlive();
   }

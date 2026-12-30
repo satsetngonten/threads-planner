@@ -16,16 +16,29 @@
     return url ? url.replace(/_tn(?=($|[?.#]))/, '') : '';
   }
 
+  function cleanShopeeTitle(raw = '') {
+    return cleanText(raw)
+      .replace(/^Jual\s+/i, '')
+      .replace(/\s*\|\s*Shopee Indonesia.*$/i, '')
+      .replace(/\s*-\s*Shopee Indonesia.*$/i, '')
+      .trim()
+      .slice(0, 180);
+  }
+
+  function isGenericShopeeSeo(txt = '') {
+    return /gratis ongkir|promo cod|cek review produk terlengkap|terbaru harga murah di shopee/i.test(txt);
+  }
+
   function extractTitle() {
     const candidates = [
       document.querySelector('h1')?.innerText,
       document.querySelector('[data-sqe="name"]')?.innerText,
       metaContent('meta[property="og:title"]'),
-      document.title.replace(/\s*\|\s*Shopee Indonesia.*$/i, ''),
+      document.title,
     ];
     for (const c of candidates) {
-      const t = cleanText(c);
-      if (t && t.length > 3) return t.slice(0, 200);
+      const t = cleanShopeeTitle(c);
+      if (t && t.length > 3 && !/^shopee/i.test(t)) return t;
     }
     return '';
   }
@@ -65,16 +78,16 @@
   }
 
   function extractDescription() {
-    const desc = metaContent('meta[name="description"]') || metaContent('meta[property="og:description"]');
-    if (desc && desc.length > 30) return desc.slice(0, 600);
     const headings = [...document.querySelectorAll('h2, h3, div')].filter((el) =>
       /^deskripsi produk$/i.test(cleanText(el.textContent || '')),
     );
     for (const h of headings) {
       const next = h.nextElementSibling;
       const txt = cleanText(next?.innerText || '');
-      if (txt.length > 20) return txt.slice(0, 600);
+      if (txt.length > 20 && !isGenericShopeeSeo(txt)) return txt.slice(0, 400);
     }
+    const metaDesc = metaContent('meta[name="description"]') || metaContent('meta[property="og:description"]');
+    if (metaDesc && metaDesc.length > 30 && !isGenericShopeeSeo(metaDesc)) return metaDesc.slice(0, 400);
     return '';
   }
 

@@ -70,39 +70,17 @@
 
   function buildPrompt(account, project) {
     const mon = String(account?.monetization_type || 'SHOPEE_ID').toUpperCase();
-    const lang = account?.language || 'id';
+    const lang = String(account?.language || 'id').toLowerCase();
     const niche = account?.niche || 'General';
     const handle = account?.handle || '';
 
-    const monetizationRules = {
-      SHOPEE_ID: [
-        'Monetization: Shopee Affiliate Indonesia (SHOPEE_ID).',
-        'Style: conversational Indonesian Threads tone ("racun Shopee", honest review, relatable hook, concise bullet points).',
-        'Put NO external links in Node 1 (Root Post). Place Shopee affiliate links or placeholders like https://s.shopee.co.id/PLACEHOLDER in Reply nodes (Node 2..N).',
-        'Suggest realistic Indonesian lifestyle/product photography prompts in image_prompts (optional 1-2 per key node).',
-      ],
-      AMAZON_GLOBAL: [
-        'Monetization: Amazon Associates Global (AMAZON_GLOBAL).',
-        'Style: crisp, trustworthy, value-first Threads tone matching the account language.',
-        'Put NO external links in Node 1 (Root Post). Place Amazon short links or placeholders like https://amzn.to/PLACEHOLDER in Reply nodes.',
-        'CRITICAL: Do NOT rely on Amazon product photos. Write rich, photorealistic editorial scene prompts for Google Flow AI in image_prompts (e.g. desk setup, lifestyle usage, studio flat-lay without brand logos or watermarks).',
-        'Do NOT include #ad or Amazon Associate disclosure text — the publisher appends disclosure automatically.',
-      ],
-      DIGITAL_PRODUCT: [
-        'Monetization: Digital Product (DIGITAL_PRODUCT — templates, ebooks, courses, Notion kits).',
-        'Style: educational, problem-agitate-solve storytelling with concrete takeaways before soft CTA in the final reply.',
-        'Put NO external links in Node 1 (Root Post). Put the product landing link placeholder only in the final reply node.',
-        'Write clean UI mockup / minimalist aesthetic workspace prompts for image_prompts.',
-      ],
-    };
-
-    const existingNodes = (() => {
+    const brief = (() => {
       try {
         const parsed = typeof project?.thread_nodes_json === 'string'
           ? JSON.parse(project.thread_nodes_json)
           : project?.thread_nodes_json;
         if (Array.isArray(parsed)) {
-          return parsed.map((n) => n?.text || '').filter(Boolean).join('\n---\n');
+          return parsed.map((n) => n?.text || '').filter(Boolean).join('\n').trim();
         }
       } catch {
         /* ignore */
@@ -110,31 +88,77 @@
       return '';
     })();
 
+    const topicBlock = [
+      project?.title ? `Judul/Produk: ${project.title}` : '',
+      project?.topic_tag ? `Topic tag: ${project.topic_tag}` : '',
+      brief ? `Detail:\n${brief}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    if (lang.startsWith('id')) {
+      const styleNote =
+        mon === 'DIGITAL_PRODUCT'
+          ? 'Gaya: edukatif & storytelling (masalah -> solusi -> soft CTA produk digital di balasan terakhir).'
+          : mon === 'AMAZON_GLOBAL'
+            ? 'Gaya: jujur & to-the-point. Jangan tulis #ad atau disclosure (ditambahkan otomatis saat publish).'
+            : 'Gaya: santai & natural ala Threads Indonesia ("racun Shopee"), hook bikin berhenti scroll, manfaat nyata, tanpa lebay.';
+
+      return [
+        `Buatkan 1 utas (thread) Threads terdiri dari 3-4 node${handle ? ` untuk akun @${handle}` : ''} (niche: ${niche}).`,
+        styleNote,
+        '',
+        topicBlock,
+        '',
+        'ATURAN WAJIB:',
+        '- Node 1 (Root Post): hook kuat, TANPA link eksternal.',
+        '- Node 2 sampai akhir: poin keunggulan/review singkat + link produk (atau placeholder https://s.shopee.co.id/LINK_AFILIASI) + ajakan lembut.',
+        '- Setiap node.text MAKSIMAL 480 byte UTF-8 dan MAKSIMAL 5 link unik.',
+        '- Balas HANYA 1 blok kode ```json valid sesuai format ini (tanpa teks lain di luar blok):',
+        '```json',
+        '{',
+        '  "title": "Judul singkat projek",',
+        '  "topic_tag": "Tag 1-50 karakter tanpa titik dan tanpa &",',
+        '  "nodes": [',
+        '    {',
+        '      "step": 1,',
+        '      "text": "Hook kuat tanpa link...",',
+        '      "image_prompts": ["Photorealistic editorial photo prompt in English for Google Flow AI (max 1-2 total)"]',
+        '    }',
+        '  ]',
+        '}',
+        '```',
+      ]
+        .filter(Boolean)
+        .join('\n');
+    }
+
     return [
-      'You are an expert Threads growth & affiliate copywriter.',
-      `Account: @${handle} | Niche: ${niche} | Language: ${lang}`,
-      ...(monetizationRules[mon] || monetizationRules.SHOPEE_ID),
-      project?.title ? `Working Title / Topic Brief: ${project.title}` : '',
-      project?.topic_tag ? `Preferred Topic Tag: ${project.topic_tag}` : '',
-      existingNodes ? `Existing notes/draft to refine or expand:\n${existingNodes}` : '',
+      `Write a 3-4 node Threads thread${handle ? ` for @${handle}` : ''} (niche: ${niche}, monetization: ${mon}).`,
+      mon === 'AMAZON_GLOBAL'
+        ? 'Style: crisp and trustworthy. Do NOT include #ad or disclosure text (auto-appended on publish).'
+        : 'Style: conversational, scroll-stopping hook, value-first, soft CTA.',
       '',
-      'STRICT TECHNICAL CONSTRAINTS:',
-      '1. Output ONLY a single valid JSON object inside a ```json code block — no intro, no outro, no commentary.',
-      '2. Schema:',
+      topicBlock,
+      '',
+      'RULES:',
+      '- Node 1: strong hook, NO external links.',
+      '- Node 2..N: concise benefits/review + product link + soft CTA.',
+      '- Each node.text MUST be <= 480 UTF-8 bytes and <= 5 unique URLs.',
+      '- Reply with ONLY ONE valid ```json code block:',
+      '```json',
       '{',
-      '  "title": "string (short internal project title)",',
-      '  "topic_tag": "string (1-50 chars, NO period \".\" and NO ampersand \"&\")",',
+      '  "title": "Short internal title",',
+      '  "topic_tag": "1-50 chars, no period or &",',
       '  "nodes": [',
       '    {',
       '      "step": 1,',
-      '      "text": "string (MAX 480 UTF-8 bytes, MAX 5 unique URLs; NO URLs in step 1)",',
-      '      "image_prompts": ["detailed English prompt for Google Flow AI image generation (0-2 items per node, max 4 total across thread)"]',
+      '      "text": "Hook with no links...",',
+      '      "image_prompts": ["Photorealistic English prompt for Google Flow AI (1-2 total)"]',
       '    }',
       '  ]',
       '}',
-      '3. Every node.text MUST be <= 480 UTF-8 bytes (strictly under 500 bytes including emojis) and contain at most 5 unique https:// URLs.',
-      '4. Create 3 to 5 nodes: Node 1 = strong scroll-stopping hook (zero links); Node 2..N = value + structured recommendations + soft CTA.',
-      '5. Write all thread copy in language "' + lang + '", and write all image_prompts in clear English.',
+      '```',
     ]
       .filter(Boolean)
       .join('\n');

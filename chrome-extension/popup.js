@@ -127,8 +127,14 @@ async function init() {
     dashboardUrl: DEFAULT_DASHBOARD_URL,
     quickBrief: '',
     pendingDraft: null,
+    lastAutoError: null,
     clipHistory: [],
   });
+
+  if (data.lastAutoError?.message) {
+    $('errorCard').style.display = 'block';
+    $('errorText').textContent = data.lastAutoError.message;
+  }
 
   if (data.pendingDraft?.data) {
     $('pendingCard').style.display = 'block';

@@ -630,7 +630,7 @@ async function addToBundle(info, tab) {
   }
 }
 
-async function handleGenerateBundle({ preset = 'fashion', hookAngle = 'auto', theme = '' } = {}) {
+async function handleGenerateBundle({ preset = 'fashion', hookAngle = 'auto', imageAngle = 'auto_rotate', theme = '' } = {}) {
   const stopKeepAlive = keepAlive();
   const warnings = [];
   try {
@@ -658,15 +658,14 @@ async function handleGenerateBundle({ preset = 'fashion', hookAngle = 'auto', th
         const { blob } = await fetchFirstOk(shopeeCandidates(it.image_url));
         const uploadable = await ensureUploadable(blob);
         downloadedBlobs.push(uploadable);
-        if (referenceImages.length < 4) {
-          referenceImages.push({
-            dataUrl: await blobToDataUrl(uploadable),
-            mimeType: uploadable.type,
-            filename: `ref-${i + 1}.jpg`,
-          });
-        }
+        referenceImages.push({
+          dataUrl: await blobToDataUrl(uploadable),
+          mimeType: uploadable.type,
+          filename: `ref-${i + 1}.jpg`,
+        });
       } catch (err) {
         downloadedBlobs.push(null);
+        referenceImages.push(null);
         warnings.push(`Foto item ${i + 1} gagal diambil: ${err.message}`);
       }
     }
@@ -682,13 +681,14 @@ async function handleGenerateBundle({ preset = 'fashion', hookAngle = 'auto', th
         type: 'TP_GEMINI_BUNDLE',
         preset,
         hookAngle,
+        imageAngle,
         theme,
         items,
         referenceImages,
         selectors: sel.gemini,
         timeouts: sel.timeouts,
       },
-      sel.timeouts.geminiMs + 160000,
+      sel.timeouts.geminiMs + Math.max(160000, items.length * 140000),
     );
     if (!gRes?.ok) throw new Error(`Gemini: ${gRes?.error || 'tidak merespons'}`);
     (gRes.warnings || []).forEach((w) => warnings.push(w));
@@ -702,29 +702,39 @@ async function handleGenerateBundle({ preset = 'fashion', hookAngle = 'auto', th
       });
     }
 
-    // 3) Upload AI cover image to R2 (for Node 1).
-    const coverMedia = [];
+    // 3) Upload ALL generated per-item AI images to R2 (placed into Node 1 carousel!).
+    const aiCarouselUrls = new Array(items.length).fill('');
     if (Array.isArray(gRes.images) && gRes.images.length) {
       if (!r2.key) {
-        warnings.push('UPLOAD_API_KEY kosong — foto cover AI tidak diupload ke R2.');
+        warnings.push('UPLOAD_API_KEY kosong — gambar AI tidak diupload ke R2.');
       } else {
-        try {
-          const coverBlob = await payloadToBlob(gRes.images[0]);
-          const up = await uploadToR2(r2, accountId, coverBlob);
-          coverMedia.push(up.url);
-        } catch (err) {
-          warnings.push(`Upload foto cover gagal: ${err.message}`);
+        for (const img of gRes.images) {
+          try {
+            const imgBlob = await payloadToBlob(img);
+            const up = await uploadToR2(r2, accountId, imgBlob);
+            if (typeof img.itemIndex === 'number' && img.itemIndex >= 0 && img.itemIndex < aiCarouselUrls.length) {
+              aiCarouselUrls[img.itemIndex] = up.url;
+            } else {
+              aiCarouselUrls.push(up.url);
+            }
+          } catch (err) {
+            warnings.push(`Upload gambar AI gagal: ${err.message}`);
+          }
         }
       }
     }
 
-    // 4) Upload original Shopee product images to R2 in exact item order.
+    // 4) Upload original Shopee product images to R2 as fallback for any slot where AI generation failed.
     const itemR2Urls = [];
     if (!r2.key) {
       warnings.push('UPLOAD_API_KEY kosong — foto produk Shopee tidak diupload ke R2.');
       for (let i = 0; i < items.length; i++) itemR2Urls.push('');
     } else {
       for (let i = 0; i < items.length; i++) {
+        if (aiCarouselUrls[i]) {
+          itemR2Urls.push(''); // already have a freshly generated AI photo for this slot
+          continue;
+        }
         if (!downloadedBlobs[i]) {
           itemR2Urls.push('');
           continue;
@@ -739,10 +749,20 @@ async function handleGenerateBundle({ preset = 'fashion', hookAngle = 'auto', th
       }
     }
 
-    // 5) Build deterministic multi-node thread: Node 1 = Hook + AI Cover, Node 2..N = 5 items each + real Shopee carousel.
+    // Node 1 carousel = 1 generated AI image per Shopee link (falling back to original Shopee R2 image if a slot failed).
+    const node1Carousel = [];
+    for (let i = 0; i < items.length; i++) {
+      const url = aiCarouselUrls[i] || itemR2Urls[i];
+      if (url) node1Carousel.push(url);
+    }
+    for (let i = items.length; i < aiCarouselUrls.length; i++) {
+      if (aiCarouselUrls[i]) node1Carousel.push(aiCarouselUrls[i]);
+    }
+
+    // 5) Build deterministic multi-node thread: Node 1 = Hook + AI Carousel (1 image per link), Node 2..N = Shopee links (max 5/node).
     const chunks = [];
     for (let i = 0; i < items.length; i += 5) {
-      chunks.push(items.slice(i, i + 5).map((item, j) => ({ item, num: i + j + 1, r2Url: itemR2Urls[i + j] })));
+      chunks.push(items.slice(i, i + 5).map((item, j) => ({ item, num: i + j + 1 })));
     }
     const totalNodes = 1 + chunks.length;
 
@@ -766,7 +786,7 @@ async function handleGenerateBundle({ preset = 'fashion', hookAngle = 'auto', th
       {
         step: 1,
         text: hookText,
-        media_urls: coverMedia.length ? coverMedia : itemR2Urls.filter(Boolean).slice(0, 2),
+        media_urls: node1Carousel,
         image_prompts: [],
       },
     ];
@@ -795,7 +815,7 @@ async function handleGenerateBundle({ preset = 'fashion', hookAngle = 'auto', th
       nodes.push({
         step: ci + 2,
         text: nodeText,
-        media_urls: chunk.map((x) => x.r2Url).filter(Boolean),
+        media_urls: [],
         image_prompts: [],
       });
     });

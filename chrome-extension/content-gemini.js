@@ -582,18 +582,26 @@
       .join('\n');
   }
 
+  const ROTATE_ANGLES = ['mirror_selfie', 'flatlay_sofa', 'product_focus', 'topdown_pov', 'headless_detail'];
+
+  function buildAngleImageInstruction(angle = 'auto_rotate', itemIndex = 0, label = '', preset = 'fashion', theme = '') {
+    const resolved = angle === 'auto_rotate' ? ROTATE_ANGLES[itemIndex % ROTATE_ANGLES.length] : angle;
+    const itemDesc = label ? `produk "${label}"` : 'produk referensi yang saya lampirkan';
+    const themeNote = theme ? ` dengan nuansa "${theme}"` : '';
+
+    const templates = {
+      mirror_selfie: `Berdasarkan foto referensi ${itemDesc} yang saya lampirkan, buatkan 1 foto REALISTIS mirror selfie di kamar tidur minimalis Indonesia${themeNote} (dinding krem polos, lantai kayu hangat, jendela dengan tirai putih tipis terkena sinar matahari pagi). Model mengenakan ${itemDesc} yang SANGAT MIRIP motif, warna, potongan, dan detail aslinya. WAJIB: wajah model TIDAK BOLEH terlihat sama sekali — seluruh wajah tertutup penuh oleh HP SILVER iPhone 17 Pro Max dengan softcase putih/bening MagSafe (cincin putih di tengah belakang). Pose santai natural berdiri depan cermin, rasio vertikal 4:5, foto seperti hasil kamera HP asli, tanpa teks, tanpa watermark.`,
+      product_focus: `Berdasarkan foto referensi ${itemDesc} yang saya lampirkan, buatkan 1 foto REALISTIS yang HANYA FOKUS pada produk (TANPA model/manusia)${themeNote}. Pertahankan 100% warna, motif, tekstur bahan, dan detail produk aslinya. Pencahayaan natural siang hari lembut, latar belakang bersih estetik khas rumah minimalis Indonesia, komposisi tajam ala katalog editorial, rasio vertikal 4:5, tanpa teks, tanpa watermark, tanpa logo tambahan.`,
+      flatlay_sofa: `Berdasarkan foto referensi ${itemDesc} yang saya lampirkan, buatkan 1 foto flat-lay estetik di atas sofa kain krem/beige bertekstur lembut dengan bantal cokelat muda di dekat jendela ber-tirai putih tipis${themeNote}. Letakkan ${itemDesc} (SANGAT MIRIP warna, motif, dan detail aslinya) secara rapi & natural — tanpa model/wajah. Pencahayaan natural hangat siang hari, rasio vertikal 4:5, foto seperti hasil kamera HP asli, tanpa teks, tanpa watermark.`,
+      topdown_pov: `Berdasarkan foto referensi ${itemDesc} yang saya lampirkan, buatkan 1 foto POV / angle dari atas menunduk ke bawah${themeNote} yang menampilkan ${itemDesc} yang sedang dipakai atau ditata di atas lantai kayu/karpet netral hangat. WAJIB: TANPA memperlihatkan wajah sama sekali (hanya dari bahu/dada ke bawah atau sudut pandang mata sendiri). Pertahankan 100% warna, motif, dan detail produk aslinya. Pencahayaan natural siang hari, rasio vertikal 4:5, tanpa teks, tanpa watermark.`,
+      headless_detail: `Berdasarkan foto referensi ${itemDesc} yang saya lampirkan, buatkan 1 foto close-up crop dari leher ke bawah (atau tampak samping/belakang) di dalam ruangan minimalis terang${themeNote}. WAJIB: wajah model TIDAK BOLEH terlihat sama sekali (crop di bawah dagu atau menghadap ke samping/bawah). Fokus menonjolkan potongan, bahan, dan detail ${itemDesc} agar sangat mirip produk asli. Pencahayaan natural siang hari, rasio vertikal 4:5, tanpa teks, tanpa watermark.`,
+    };
+
+    return templates[resolved] || templates[preset === 'furniture' ? 'product_focus' : 'mirror_selfie'];
+  }
+
   function buildBundleCoverInstruction(preset, theme) {
-    const t = theme ? ` untuk tema "${theme}"` : '';
-    if (preset === 'fashion') {
-      return `Berdasarkan foto-foto produk fashion referensi yang saya lampirkan, buatkan 1 foto flat-lay outfit lengkap yang rapi dan estetik${t}. Susun semua item (atasan, bawahan, tas, sepatu, aksesori) di atas permukaan netral hangat (karpet abu-abu/krem atau lantai kayu), pencahayaan natural siang hari, rasio vertikal 4:5, foto sangat mirip produk asli, TANPA teks, TANPA watermark, TANPA logo tambahan.`;
-    }
-    if (preset === 'furniture') {
-      return `Berdasarkan foto-foto produk furniture/rumah referensi yang saya lampirkan, buatkan 1 foto interior ruangan modern minimalis estetik${t} yang memadukan produk-produk tersebut secara harmonis. Pencahayaan natural hangat, komposisi seperti majalah desain rumah, rasio vertikal 4:5, sangat mirip bentuk & warna produk asli, TANPA teks, TANPA watermark, TANPA logo tambahan.`;
-    }
-    if (preset === 'skincare') {
-      return `Berdasarkan foto-foto produk skincare/beauty referensi yang saya lampirkan, buatkan 1 foto estetis meja rias/vanity flat-lay yang menampilkan semua produk secara rapi dan mewah${t}. Latar marmer/krem lembut, pencahayaan natural siang hari, rasio vertikal 4:5, sangat mirip kemasan produk asli, TANPA teks, TANPA watermark, TANPA logo tambahan.`;
-    }
-    return `Berdasarkan foto-foto produk referensi yang saya lampirkan, buatkan 1 foto kolase/editorial flat-lay yang menyatukan seluruh produk secara rapi, bersih, dan estetik${t}. Pencahayaan natural siang hari, rasio vertikal 4:5, sangat mirip produk asli, TANPA teks, TANPA watermark, TANPA logo tambahan.`;
+    return buildAngleImageInstruction(preset === 'furniture' ? 'product_focus' : 'flatlay_sofa', 0, '', preset, theme);
   }
 
   function parseBundleJson(rawText) {
@@ -620,7 +628,16 @@
   }
 
   async function runGeminiBundle(msg) {
-    const { preset = 'custom', hookAngle = 'auto', theme = '', items = [], referenceImages = [], selectors, timeouts } = msg;
+    const {
+      preset = 'custom',
+      hookAngle = 'auto',
+      imageAngle = 'auto_rotate',
+      theme = '',
+      items = [],
+      referenceImages = [],
+      selectors,
+      timeouts,
+    } = msg;
     const inputEl = await waitForElement(selectors.input, 20000);
     const prevCount = queryAll(selectors.responseContainer).length;
     const warnings = [];
@@ -638,31 +655,35 @@
       warnings.push(`Hook Gemini fallback dipakai: ${err?.message || err}`);
     }
 
-    // 2) Attach up to 4 Shopee reference images and generate 1 cohesive cover photo.
+    // 2) Generate 1 AI image PER Shopee link (all placed into Node 1 carousel!).
+    // Each slot attaches its own Shopee reference photo so the generated output matches the real product.
     const images = [];
-    try {
-      const imgInput = await waitForElement(selectors.input, 10000);
-      let attachedCount = 0;
-      for (const ref of referenceImages.slice(0, 4)) {
-        const ok = await attachReferenceImage(imgInput, ref);
-        if (ok) attachedCount += 1;
-        await sleep(300);
-      }
-      if (!attachedCount && referenceImages.length) {
-        warnings.push('Foto referensi paket gagal dilampirkan ke Gemini.');
-      }
+    const maxAiPerBundle = Math.min(items.length, 6);
+    for (let i = 0; i < maxAiPerBundle; i++) {
+      const ref = referenceImages[i];
+      const itemLabel = items[i]?.label || items[i]?.title || `Item ${i + 1}`;
+      try {
+        const imgInput = await waitForElement(selectors.input, 10000);
+        if (ref?.dataUrl) {
+          const attached = await attachReferenceImage(imgInput, ref);
+          if (!attached) warnings.push(`Foto referensi item ${i + 1} gagal dilampirkan.`);
+          await sleep(300);
+        }
+        const existingSrcs = new Set(collectLargeImages(document, 300).keys());
+        const prevImgCount = queryAll(selectors.responseContainer).length;
+        const anglePrompt = buildAngleImageInstruction(imageAngle, i, itemLabel, preset, theme);
 
-      const existingSrcs = new Set(collectLargeImages(document, 300).keys());
-      const prevImgCount = queryAll(selectors.responseContainer).length;
-      await setInputText(imgInput, buildBundleCoverInstruction(preset, theme));
-      await sleep(400);
-      await waitAndClickSend(imgInput, selectors);
+        await setInputText(imgInput, anglePrompt);
+        await sleep(400);
+        await waitAndClickSend(imgInput, selectors);
 
-      const generatedImg = await waitForGeneratedImage(selectors, prevImgCount, existingSrcs, 140000);
-      await sleep(600);
-      images.push(await extractImagePayload(generatedImg));
-    } catch (err) {
-      warnings.push(`Foto cover AI dilewati: ${err?.message || err}`);
+        const generatedImg = await waitForGeneratedImage(selectors, prevImgCount, existingSrcs, 140000);
+        await sleep(600);
+        const extracted = await extractImagePayload(generatedImg);
+        images.push({ ...extracted, itemIndex: i });
+      } catch (err) {
+        warnings.push(`Gambar AI item ${i + 1} dilewati: ${err?.message || err}`);
+      }
     }
 
     return { ok: true, data: parsed, images, warnings };

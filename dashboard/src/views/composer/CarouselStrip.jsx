@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight, ImageOff, ImagePlus, Link2, Plus, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, ChevronLeft, ChevronRight, ExternalLink, ImageOff, ImagePlus, Link2, Plus, X } from 'lucide-react';
 import { useToast } from '../../components/Toast.jsx';
 import { Spinner } from '../../components/ui.jsx';
 import { R2_ALLOWED_TYPES, uploadToR2, validateImageFile } from '../../lib/api.js';
@@ -7,6 +7,9 @@ import { MAX_CAROUSEL, isAmazonHostedUrl } from '../../lib/threads.js';
 
 function Thumb({ url, index, total, onMove, onRemove, disabled, flagged }) {
   const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    setBroken(false);
+  }, [url]);
   return (
     <div
       className={`group relative h-[88px] w-[88px] shrink-0 overflow-hidden rounded-thumb border bg-elevated ${
@@ -14,11 +17,27 @@ function Thumb({ url, index, total, onMove, onRemove, disabled, flagged }) {
       }`}
     >
       {broken ? (
-        <div className="flex h-full w-full items-center justify-center text-muted" title={url}>
-          <ImageOff size={20} />
-        </div>
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex h-full w-full flex-col items-center justify-center gap-1 px-1 text-center text-muted hover:text-link"
+          title={`Gagal memuat preview — klik untuk buka URL:\n${url}`}
+        >
+          <ImageOff size={18} />
+          <span className="inline-flex items-center gap-0.5 text-[9.5px] font-semibold">
+            Cek URL <ExternalLink size={9} />
+          </span>
+        </a>
       ) : (
-        <img src={url} alt={`Media ${index + 1}`} loading="lazy" className="h-full w-full object-cover" onError={() => setBroken(true)} />
+        <img
+          src={url}
+          alt={`Media ${index + 1}`}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover"
+          onError={() => setBroken(true)}
+        />
       )}
       <span className="tnum absolute left-1.5 top-1.5 rounded-full bg-black/70 px-1.5 text-[10px] font-semibold text-white">
         {index + 1}

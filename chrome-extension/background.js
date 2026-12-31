@@ -13,7 +13,8 @@
 const DEFAULT_R2_URL = 'https://threads-r2-uploader.satset-ngonten.workers.dev';
 const DEFAULT_FLOW_URL = 'https://flow.google.com/';
 const DEFAULT_DASHBOARD_URL = 'https://threads-planner.satset-ngonten.workers.dev';
-const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+// JPEG/PNG only: Meta Threads API rejects WebP image URLs.
+const ALLOWED_TYPES = ['image/jpeg', 'image/png'];
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const MENU_ID = 'tp-clip-r2';
 const MENU_AUTO_ID = 'tp-shopee-auto-draft';

@@ -630,7 +630,7 @@ async function addToBundle(info, tab) {
   }
 }
 
-async function handleGenerateBundle({ preset = 'fashion', theme = '' } = {}) {
+async function handleGenerateBundle({ preset = 'fashion', hookAngle = 'auto', theme = '' } = {}) {
   const stopKeepAlive = keepAlive();
   const warnings = [];
   try {
@@ -681,6 +681,7 @@ async function handleGenerateBundle({ preset = 'fashion', theme = '' } = {}) {
       {
         type: 'TP_GEMINI_BUNDLE',
         preset,
+        hookAngle,
         theme,
         items,
         referenceImages,
@@ -746,12 +747,20 @@ async function handleGenerateBundle({ preset = 'fashion', theme = '' } = {}) {
     const totalNodes = 1 + chunks.length;
 
     const defaultHooks = {
-      fashion: `MIX & MATCH OUTFIT${theme ? ` ${theme.toUpperCase()}` : ''}✨\nRekomendasi ${items.length} item kece yang gampang dipadupadankan. Aku spill semua link-nya di bawah ya 👇`,
-      furniture: `BISA HEMAT JUTAAN💸\nIni ${items.length} rekomendasi isi ruangan estetik budget ramah kantong${theme ? ` buat ${theme}` : ''}. Catet baik-baik ya 👇`,
-      skincare: `JANGAN ASAL CHECKOUT!\nIni ${items.length} produk pilihan rating tinggi yang worth it banget${theme ? ` buat ${theme}` : ''}. Link aku taruh di bawah 👇`,
-      custom: `REKOMENDASI ${items.length} ITEM PILIHAN✨\nSemuanya udah aku kumpulin rapi biar gampang checkout${theme ? ` (${theme})` : ''}. Cek di bawah ya 👇`,
+      hemat: `BISA HEMAT BANGET💸\nKirain bakal mahal, ternyata ${items.length} item ini ramah kantong banget${theme ? ` buat ${theme}` : ''}. Save dulu biar gak ilang pas gajian, aku spill di bawah ya 👇`,
+      problem: `Capek gak sih tiap mau checkout takut zonk? 😩\nNih ${items.length} item yang udah aku pilihin paling aman & kepake banget${theme ? ` buat ${theme}` : ''}. Cek lengkapnya di bawah ya 👇`,
+      review: `Ngerumpi dikit ya bun/bestie, awalnya aku skeptis banget…\nTapi pas lihat ${items.length} item ini tuh asli gak nyangka sebagus itu${theme ? ` buat ${theme}` : ''}. Aku spill semua di bawah 👇`,
     };
-    const hookText = `${String(ai.hook || defaultHooks[preset] || defaultHooks.custom).trim()}\n\n(1/${totalNodes})`;
+    const fallbackPresetHook =
+      preset === 'fashion'
+        ? `FIX GAK BINGUNG LAGI✨\nMix & match ${items.length} item outfit${theme ? ` ${theme}` : ''} yang kelihatan mahal padahal ramah kantong. Save dulu, link aku spill di bawah ya 👇`
+        : preset === 'furniture'
+          ? `BISA HEMAT JUTAAN💸\nNgerumpi dikit bun, ketemu ${items.length} rekomendasi isi ruangan estetik budget ramah kantong${theme ? ` buat ${theme}` : ''}. Catet baik-baik ya 👇`
+          : preset === 'skincare'
+            ? `Nyesel baru tau sekarang😭\nIni ${items.length} produk skincare pilihan yang beneran kepake & gak bikin zonk${theme ? ` buat ${theme}` : ''}. Link aku taruh di bawah ya 👇`
+            : `REKOMENDASI ${items.length} ITEM PILIHAN✨\nSemuanya udah aku kumpulin rapi biar tinggal checkout${theme ? ` (${theme})` : ''}. Save dulu, aku spill di bawah ya 👇`;
+
+    const hookText = `${String(ai.hook || defaultHooks[hookAngle] || fallbackPresetHook).trim()}\n\n(1/${totalNodes})`;
 
     const nodes = [
       {
@@ -762,14 +771,27 @@ async function handleGenerateBundle({ preset = 'fashion', theme = '' } = {}) {
       },
     ];
 
+    const replyIntro = String(ai.reply_intro || 'Aku spill satu-satu disini ya ✨').trim();
+    const closingCta = String(
+      ai.closing_cta || 'Cek dulu selagi stok & vouchernya masih ada ya, takut keburu sold out 👇',
+    ).trim();
+
     chunks.forEach((chunk, ci) => {
       const lines = chunk.map(({ item, num }) => {
         const label = (labelMap.get(num) || item.label || item.title).slice(0, 48);
         const link = (item.affiliate_url || item.url || '').trim();
         return `${num}. ${label}\n${link}`;
       });
-      if (ci === 0) lines.unshift('Aku spill semua disini ya ✨');
-      const nodeText = `${lines.join('\n\n')}\n\n(${ci + 2}/${totalNodes})`;
+      if (ci === 0 && replyIntro) lines.unshift(replyIntro);
+      // Append closing CTA only if the final node stays safely under 480 bytes.
+      let body = lines.join('\n\n');
+      if (ci === chunks.length - 1 && closingCta) {
+        const withCta = `${body}\n\n${closingCta}\n\n(${ci + 2}/${totalNodes})`;
+        if (new TextEncoder().encode(withCta).length <= 490) {
+          body = `${body}\n\n${closingCta}`;
+        }
+      }
+      const nodeText = `${body}\n\n(${ci + 2}/${totalNodes})`;
       nodes.push({
         step: ci + 2,
         text: nodeText,

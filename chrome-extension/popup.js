@@ -206,6 +206,7 @@ async function init() {
     quickBrief: '',
     bundleItems: [],
     bundlePreset: 'fashion',
+    bundleHookAngle: 'auto',
     bundleTheme: '',
     pendingDraft: null,
     lastAutoError: null,
@@ -213,11 +214,15 @@ async function init() {
   });
 
   $('bundlePreset').value = data.bundlePreset || 'fashion';
+  $('bundleHookAngle').value = data.bundleHookAngle || 'auto';
   $('bundleTheme').value = data.bundleTheme || '';
   renderBundle(data.bundleItems);
 
   $('bundlePreset').addEventListener('change', () => {
     chrome.storage.local.set({ bundlePreset: $('bundlePreset').value });
+  });
+  $('bundleHookAngle').addEventListener('change', () => {
+    chrome.storage.local.set({ bundleHookAngle: $('bundleHookAngle').value });
   });
   $('bundleTheme').addEventListener('input', () => {
     chrome.storage.local.set({ bundleTheme: $('bundleTheme').value });
@@ -232,11 +237,12 @@ async function init() {
 
   $('genBundleBtn').addEventListener('click', async () => {
     const preset = $('bundlePreset').value || 'fashion';
+    const hookAngle = $('bundleHookAngle').value || 'auto';
     const theme = $('bundleTheme').value.trim();
     $('genBundleBtn').disabled = true;
     setStatus('bundleStatus', 'Menyusun hook, generate cover AI & upload foto R2…');
     try {
-      const res = await chrome.runtime.sendMessage({ type: 'GENERATE_BUNDLE', preset, theme });
+      const res = await chrome.runtime.sendMessage({ type: 'GENERATE_BUNDLE', preset, hookAngle, theme });
       if (!res?.ok) throw new Error(res?.error || 'Gagal membuat paket.');
       setStatus('bundleStatus', 'Paket siap direview di Dashboard ✓', 'ok');
       renderBundle([]);

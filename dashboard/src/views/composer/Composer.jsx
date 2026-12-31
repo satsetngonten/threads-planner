@@ -160,25 +160,46 @@ export default function Composer({ account, project, initialDraft, settings, onS
 
   function handleOpenGemini() {
     const mon = String(account.monetization_type || 'SHOPEE_ID').toUpperCase();
-    const lang = account.language || 'id';
+    const lang = String(account.language || 'id').toLowerCase();
     const topic = draft.title.trim() || '[ISI TOPIK / PRODUK]';
     const existing = draft.nodes.map((n) => n.text.trim()).filter(Boolean).join('\n---\n');
-    const prompt = [
-      'You are an expert Threads affiliate copywriter.',
-      `Account: @${account.handle} | Niche: ${account.niche || 'General'} | Monetization: ${mon} | Language: ${lang}`,
-      `Topic / Brief: ${topic}`,
-      draft.topic_tag ? `Preferred Topic Tag: ${draft.topic_tag}` : '',
-      existing ? `Existing draft:\n${existing}` : '',
-      '',
-      'STRICT CONSTRAINTS:',
-      '1. Output ONLY a valid JSON object inside a ```json code block.',
-      '2. Schema: { "title": "...", "topic_tag": "1-50 chars no . or &", "nodes": [{ "step": 1, "text": "<= 480 UTF-8 bytes, <= 5 URLs, NO URL in step 1", "image_prompts": ["English prompt for Google Flow AI"] }] }',
-      mon === 'AMAZON_GLOBAL'
-        ? '3. Use photorealistic editorial scene prompts only (NO Amazon product photos, NO #ad text — appended on publish).'
-        : '3. Node 1 = strong hook with zero links; Node 2..N = recommendations & soft CTA.',
-    ]
-      .filter(Boolean)
-      .join('\n');
+    const prompt = lang.startsWith('id')
+      ? [
+          `Buatkan 1 utas Threads 3-4 node untuk @${account.handle} (niche: ${account.niche || 'General'}, monetisasi: ${mon}).`,
+          'GAYA BAHASA: bahasa obrolan sehari-hari kayak anak muda & ibu-ibu lagi ngerumpi ("bun", "bestie", "jujurly", "nyesel baru tau", "cakep banget gak sih"). DILARANG pakai bahasa iklan kaku AI ("solusi terbaik", "temukan", "tingkatkan", "dapatkan sekarang", "jangan lewatkan").',
+          `Topik / Produk: ${topic}`,
+          draft.topic_tag ? `Topic tag: ${draft.topic_tag}` : '',
+          existing ? `Draft saat ini:\n${existing}` : '',
+          '',
+          'PILIH 1 VARIASI HOOK UNTUK NODE 1:',
+          '- Hemat: "BISA HEMAT BANGET💸 / kirain mahal ternyata ramah kantong banget..."',
+          '- Problem → Solution: "Capek gak sih... akhirnya nemu yang beneran pas & gak zonk"',
+          '- Review Jujur: "Ngerumpi dikit ya, awalnya skeptis tapi pas dateng gak nyangka..."',
+          '',
+          'ATURAN CTA & FORMAT:',
+          '1. Balas HANYA 1 blok kode ```json valid:',
+          '   { "title": "...", "topic_tag": "1-50 karakter tanpa . dan &", "nodes": [{ "step": 1, "text": "<= 480 byte UTF-8, <= 5 URL, TANPA URL di step 1", "image_prompts": ["English prompt for Google Flow AI"] }] }',
+          '2. Node 1: akhiri pemicu save & buka komentar (mis. "Save dulu biar gak ilang pas gajian, link aku spill di bawah ya 👇").',
+          '3. Node terakhir: CTA halus + urgensi natural (mis. "Cek dulu selagi stok & vouchernya masih ada ya 😭✨").',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : [
+          'You are a conversational Threads affiliate copywriter (zero robotic ad language).',
+          `Account: @${account.handle} | Niche: ${account.niche || 'General'} | Monetization: ${mon} | Language: ${lang}`,
+          `Topic / Brief: ${topic}`,
+          draft.topic_tag ? `Preferred Topic Tag: ${draft.topic_tag}` : '',
+          existing ? `Existing draft:\n${existing}` : '',
+          '',
+          'STRICT CONSTRAINTS:',
+          '1. Output ONLY a valid JSON object inside a ```json code block.',
+          '2. Schema: { "title": "...", "topic_tag": "1-50 chars no . or &", "nodes": [{ "step": 1, "text": "<= 480 UTF-8 bytes, <= 5 URLs, NO URL in step 1", "image_prompts": ["English prompt for Google Flow AI"] }] }',
+          mon === 'AMAZON_GLOBAL'
+            ? '3. Use photorealistic editorial scene prompts only (NO Amazon product photos, NO #ad text — appended on publish).'
+            : '3. Node 1 = strong hook (hemat / problem-solution / honest review) with zero links; final node = soft urgency CTA.',
+        ]
+          .filter(Boolean)
+          .join('\n');
     copyAndOpen('https://gemini.google.com/app', prompt, 'Gemini Web');
   }
 

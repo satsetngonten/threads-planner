@@ -99,10 +99,10 @@
     if (lang.startsWith('id')) {
       const styleNote =
         mon === 'DIGITAL_PRODUCT'
-          ? 'Gaya: edukatif & storytelling (masalah -> solusi -> soft CTA produk digital di balasan terakhir).'
+          ? 'Gaya: edukatif & storytelling akrab (masalah -> solusi -> soft CTA produk digital di balasan terakhir).'
           : mon === 'AMAZON_GLOBAL'
-            ? 'Gaya: jujur & to-the-point. Jangan tulis #ad atau disclosure (ditambahkan otomatis saat publish).'
-            : 'Gaya: santai & natural ala Threads Indonesia ("racun Shopee"), hook bikin berhenti scroll, manfaat nyata, tanpa lebay.';
+            ? 'Gaya: jujur, santai, to-the-point. Jangan tulis #ad atau disclosure (ditambahkan otomatis saat publish).'
+            : 'Gaya: bahasa sehari-hari super akrab kayak anak muda / ibu-ibu lagi ngerumpi ("bun", "bestie", "jujurly", "nyesel baru tau", "asli cakep banget"). DILARANG pakai bahasa kaku/iklan AI seperti: "solusi terbaik", "temukan", "tingkatkan", "dapatkan sekarang", "jangan lewatkan".';
 
       return [
         `Buatkan 1 utas (thread) Threads terdiri dari 3-4 node${handle ? ` untuk akun @${handle}` : ''} (niche: ${niche}).`,
@@ -110,9 +110,15 @@
         '',
         topicBlock,
         '',
-        'ATURAN WAJIB:',
-        '- Node 1 (Root Post): hook kuat, TANPA link eksternal.',
-        '- Node 2 sampai akhir: poin keunggulan/review singkat + link produk (atau placeholder https://s.shopee.co.id/LINK_AFILIASI) + ajakan lembut.',
+        'VARIASI HOOK (pilih 1 yang paling nampol untuk Node 1):',
+        '- Hemat / Dupe: "BISA HEMAT BANGET💸 / kirain mahal ternyata ramah kantong banget..."',
+        '- Problem → Solution: "Capek gak sih... / nyesel banget dulu asal beli sampe akhirnya nemu ini..."',
+        '- Review Jujur: "Ngerumpi dikit ya, awalnya skeptis banget tapi pas dateng gak nyangka..."',
+        '',
+        'ATURAN CTA BIAR TINGGI KLIK & CHECKOUT:',
+        '- Node 1 (Root Post): 2-3 baris hook yang bikin berhenti scroll & kepo, TANPA link eksternal, akhiri dengan pemicu buka komentar & save (mis. "Save dulu biar gak ilang pas gajian, aku spill lengkap di bawah ya 👇").',
+        '- Node 2 sampai akhir: cerita/poin keunggulan singkat + link produk (atau placeholder https://s.shopee.co.id/LINK_AFILIASI).',
+        '- Node terakhir: CTA halus + urgensi ringan yang natural (mis. "Cek dulu selagi stok & vouchernya masih ada, takut banget keburu sold out 😭✨").',
         '- Setiap node.text MAKSIMAL 480 byte UTF-8 dan MAKSIMAL 5 link unik.',
         '- Balas HANYA 1 blok kode ```json valid sesuai format ini (tanpa teks lain di luar blok):',
         '```json',
@@ -122,7 +128,7 @@
         '  "nodes": [',
         '    {',
         '      "step": 1,',
-        '      "text": "Hook kuat tanpa link...",',
+        '      "text": "Hook akrab ala ngerumpi tanpa link...",',
         '      "image_prompts": ["Photorealistic editorial photo prompt in English for Google Flow AI (max 1-2 total)"]',
         '    }',
         '  ]',
@@ -512,39 +518,60 @@
     return { ok: true, data: parsed, images, warnings };
   }
 
-  function buildBundlePrompt(preset, theme, items) {
+  function buildBundlePrompt(preset, theme, items, hookAngle = 'auto') {
     const presetGuide = {
       fashion:
-        'Format: FASHION MIX & MATCH (contoh hook viral: "FIX GAK BINGUNG LAGI✨ Mix & match outfit [acara] yang kelihatan mahal padahal ramah kantong. Semua link aku spill di bawah ya 👇").',
+        'Format: FASHION MIX & MATCH (paket outfit siap pakai dari atasan sampai sepatu/tas).',
       furniture:
-        'Format: FURNITURE / HOME LIVING (contoh hook viral: "BISA HEMAT JUTAAN💸 Ketemu rekomendasi isi ruangan estetik budget ramah kantong. Catet baik-baik ya list-nya 👇").',
+        'Format: FURNITURE / HOME LIVING (paket isi ruangan estetik budget ramah kantong).',
       skincare:
-        'Format: SKINCARE / BEAUTY (contoh hook viral: "Stop asal checkout! Ini paket skincare pilihan rating tinggi yang beneran worth it buat dicoba 👇").',
+        'Format: SKINCARE / BEAUTY (paket perawatan/makeup pilihan yang beneran kepake & gak bikin zonk).',
       custom:
-        'Format: PAKET KURASI PRODUK (buat hook singkat, jujur, bikin penasaran & ingin simpan/checkout).',
+        'Format: PAKET KURASI PRODUK (paket rekomendasi produk Shopee yang saling melengkapi).',
     };
+
+    const hookGuide = {
+      hemat:
+        'ANGLE HOOK WAJIB — HEMAT / BUDGET FRIENDLY: tonjolkan selisih harga vs mall/brand besar (boleh sensor tipis kayak "infor*a / ik*a / za*a"), rasa "kok bisa semurah ini ya bun", dan efek bisa hemat ratusan ribu/jutaan.',
+      problem:
+        'ANGLE HOOK WAJIB — PROBLEM → SOLUTION: mulai dari keluhan sehari-hari yang relate banget ("capek gak sih tiap pagi bingung...", "nyesel banget kemarin asal beli malah zonk..."), lalu kasih solusi paket yang tinggal checkout.',
+      review:
+        'ANGLE HOOK WAJIB — REVIEW JUJUR / NGERUMPI: gaya curhat teman dekat ("ngerumpi dikit ya bestie/bun, awalnya skeptis banget kirain barang murah biasa..."), jujur & bikin penasaran pengen lihat isinya.',
+      auto:
+        'PILIH 1 ANGLE HOOK PALING NAMPOL dari 3 opsi ini:\n  (a) HEMAT: "BISA HEMAT JUTAAN💸 / kualitas setara mall tapi harga ramah kantong"\n  (b) PROBLEM→SOLUTION: "Capek gak sih... akhirnya nemu paket yang beneran pas"\n  (c) REVIEW JUJUR: "Ngerumpi dikit ya, awalnya skeptis tapi pas dateng gak nyangka sebagus ini"',
+    };
+
     const itemList = items
       .map((it, i) => `${i + 1}. ${it.label || it.title}${it.price ? ` (${it.price})` : ''}`)
       .join('\n');
 
     return [
-      'Kamu copywriter Threads Indonesia spesialis afiliasi Shopee dengan CTR tinggi.',
+      'Kamu teman akrab (gaya anak muda & ibu-ibu lagi ngerumpi santai di Threads Indonesia) yang jago bikin orang pengen SAVE dan langsung CHECKOUT.',
+      'GAYA BAHASA WAJIB:',
+      '- Pakai bahasa obrolan sehari-hari yang hangat & hidup ("jujurly", "bun", "bestie", "sumpah nyesel baru tau", "cakep banget gak sih", "asli worth it").',
+      '- DILARANG pakai bahasa kaku/iklan robot AI seperti: "solusi terbaik", "temukan", "tingkatkan", "dapatkan sekarang", "jangan lewatkan", "berkualitas tinggi".',
+      '',
       presetGuide[preset] || presetGuide.custom,
+      hookGuide[hookAngle] || hookGuide.auto,
       theme ? `Tema / Acara / Target: ${theme}` : '',
       '',
       `Daftar ${items.length} produk dalam paket:`,
       itemList,
       '',
       'TUGAS:',
-      '- Buat `hook` untuk Node 1 (Root Post): 2-3 baris singkat, menarik, memicu save & klik komentar, TANPA link eksternal, diakhiri ajakan cek balasan (mis. "Aku spill semua di bawah ya 👇").',
-      '- Buat `title` internal singkat dan `topic_tag` (1-50 karakter, tanpa titik "." dan tanpa "&").',
-      '- Untuk setiap item, buat `short_label` padat (maks 35 karakter, contoh: "Atasan — Kemeja Batik" atau "Dipan & Kasur — Zinus").',
+      '- `hook` (Node 1 / Root Post): 2-3 baris singkat bikin berhenti scroll, TANPA link eksternal, diakhiri pemicu save & buka komentar (mis. "Save dulu biar gak ilang pas gajian, semua link aku spill di bawah ya 👇").',
+      '- `reply_intro` (kalimat pembuka singkat di balasan pertama): 1 baris natural (mis. "Aku spill satu-satu disini ya bun ✨" atau "Nih yang paling dicari, jangan sampe kehabisan 👇").',
+      '- `closing_cta` (1 baris penutup di balasan terakhir untuk dongkrak klik & checkout): soft urgency natural tanpa memaksa (mis. "Cek dulu selagi stok & vouchernya masih ada ya, nyesel banget kalau keburu sold out 😭").',
+      '- `title` internal singkat dan `topic_tag` (1-50 karakter, tanpa titik "." dan tanpa "&").',
+      '- Untuk setiap item, buat `short_label` padat & menggoda (maks 35 karakter, contoh: "Atasan — Kemeja Batik Adem" atau "Dipan & Kasur — Zinus").',
       '- Balas HANYA 1 blok kode ```json valid:',
       '```json',
       '{',
       '  "title": "Judul paket singkat",',
       '  "topic_tag": "Tag tanpa titik dan &",',
-      '  "hook": "Hook 2-3 baris tanpa link...",',
+      '  "hook": "Hook 2-3 baris ala ngerumpi tanpa link...",',
+      '  "reply_intro": "Aku spill satu-satu disini ya ✨",',
+      '  "closing_cta": "Cek dulu selagi stok & voucher masih ada ya 👇",',
       '  "items": [',
       '    { "index": 1, "short_label": "Label singkat produk 1" }',
       '  ]',
@@ -593,13 +620,13 @@
   }
 
   async function runGeminiBundle(msg) {
-    const { preset = 'custom', theme = '', items = [], referenceImages = [], selectors, timeouts } = msg;
+    const { preset = 'custom', hookAngle = 'auto', theme = '', items = [], referenceImages = [], selectors, timeouts } = msg;
     const inputEl = await waitForElement(selectors.input, 20000);
     const prevCount = queryAll(selectors.responseContainer).length;
     const warnings = [];
 
     // 1) Generate hook, title, topic_tag & concise labels.
-    await setInputText(inputEl, buildBundlePrompt(preset, theme, items));
+    await setInputText(inputEl, buildBundlePrompt(preset, theme, items, hookAngle));
     await sleep(400);
     await waitAndClickSend(inputEl, selectors);
 

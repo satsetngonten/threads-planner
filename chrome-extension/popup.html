@@ -299,12 +299,18 @@
           <span class="label" style="margin: 0">Keranjang Paket (<span id="bundleCount">0</span>/10)</span>
           <button id="clearBundleBtn" type="button" class="btn btn-secondary history-copy">Kosongkan</button>
         </div>
-        <div class="field" style="margin-bottom: 8px">
+        <div class="field" style="margin-bottom: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px">
           <select id="bundlePreset">
             <option value="fashion">Fashion Mix & Match</option>
-            <option value="furniture">Furniture / Home Living</option>
+            <option value="furniture">Furniture / Home</option>
             <option value="skincare">Skincare / Beauty</option>
             <option value="custom">Custom / Umum</option>
+          </select>
+          <select id="bundleHookAngle" title="Angle Hook">
+            <option value="auto">Hook: Otomatis</option>
+            <option value="hemat">Hook: Hemat / Budget</option>
+            <option value="problem">Hook: Problem → Solusi</option>
+            <option value="review">Hook: Review Jujur</option>
           </select>
         </div>
         <div class="field" style="margin-bottom: 8px">

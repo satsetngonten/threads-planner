@@ -13,6 +13,15 @@ export const engagementOf = (row) => ENGAGEMENT_FIELDS.reduce((sum, f) => sum + 
 export const isActiveAccount = (a) =>
   !a.status || ['ACTIVE', 'AKTIF', 'ON', 'TRUE', 'ENABLED'].includes(String(a.status).toUpperCase());
 
+/** Matches project.account_id against account.account_id OR account.handle (case-insensitive, trimmed). */
+export function projectBelongsToAccount(project, account) {
+  const pid = String(project?.account_id || '').trim().replace(/^@/, '').toLowerCase();
+  if (!pid) return false;
+  const aid = String(account?.account_id || '').trim().toLowerCase();
+  const handle = String(account?.handle || '').trim().replace(/^@/, '').toLowerCase();
+  return pid === aid || (!!handle && pid === handle);
+}
+
 export function tokenDaysLeft(iso) {
   if (!iso) return null;
   const t = new Date(iso).getTime();
@@ -48,7 +57,7 @@ export function windowTotals(insights, accountId, days, tz) {
 }
 
 export function accountSummary(account, data) {
-  const projects = data.projects.filter((p) => p.account_id === account.account_id);
+  const projects = data.projects.filter((p) => projectBelongsToAccount(p, account));
   return {
     projects,
     counts: statusCounts(projects),

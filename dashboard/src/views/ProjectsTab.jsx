@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarClock, Image as ImageIcon, Inbox, Layers, Plus } from 'lucide-react';
 import { EmptyState, StatusBadge } from '../components/ui.jsx';
 import { formatDateTime } from '../lib/time.js';
+import { projectBelongsToAccount } from '../lib/metrics.js';
 import { parseNodes } from '../lib/threads.js';
 import Composer from './composer/Composer.jsx';
 
@@ -50,8 +51,8 @@ function ProjectCard({ project, tz, selected, onSelect }) {
 
 export default function ProjectsTab({ account, overview, settings, incomingDraft, onConsumeIncomingDraft }) {
   const projects = useMemo(
-    () => sortProjects(overview.data.projects.filter((p) => p.account_id === account.account_id)),
-    [overview.data.projects, account.account_id],
+    () => sortProjects(overview.data.projects.filter((p) => projectBelongsToAccount(p, account))),
+    [overview.data.projects, account],
   );
   const [filter, setFilter] = useState('ALL');
   const [selection, setSelection] = useState(() => (projects[0] ? { kind: 'existing', id: projects[0].project_id } : null));

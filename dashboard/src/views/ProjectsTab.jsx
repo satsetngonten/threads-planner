@@ -6,7 +6,7 @@ import { projectBelongsToAccount } from '../lib/metrics.js';
 import { parseNodes } from '../lib/threads.js';
 import Composer from './composer/Composer.jsx';
 
-const FILTERS = ['ALL', 'IDEA', 'DRAFT', 'APPROVED', 'PUBLISHED', 'FAILED'];
+const FILTERS = ['ALL', 'IDEA', 'DRAFT', 'APPROVED', 'PUBLISHED', 'FAILED', 'SKIP'];
 const ORDER = { FAILED: 0, APPROVED: 1, PUBLISHING: 2, DRAFT: 3, IDEA: 4, PUBLISHED: 5, SKIP: 6 };
 
 function sortProjects(list) {
@@ -55,14 +55,18 @@ export default function ProjectsTab({ account, overview, settings, incomingDraft
     [overview.data.projects, account],
   );
   const [filter, setFilter] = useState('ALL');
-  const [selection, setSelection] = useState(() => (projects[0] ? { kind: 'existing', id: projects[0].project_id } : null));
+  const [selection, setSelection] = useState(() => {
+    const first = projects.find((p) => p.status !== 'SKIP');
+    return first ? { kind: 'existing', id: first.project_id } : null;
+  });
   const [prefill, setPrefill] = useState(null);
   const dirtyRef = useRef(false);
   const composerRef = useRef(null);
 
   // Reset when switching accounts.
   useEffect(() => {
-    setSelection(projects[0] ? { kind: 'existing', id: projects[0].project_id } : null);
+    const first = projects.find((p) => p.status !== 'SKIP');
+    setSelection(first ? { kind: 'existing', id: first.project_id } : null);
     setFilter('ALL');
     dirtyRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,13 +83,15 @@ export default function ProjectsTab({ account, overview, settings, incomingDraft
     requestAnimationFrame(() => composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }, [incomingDraft, onConsumeIncomingDraft]);
 
+  const activeProjects = useMemo(() => projects.filter((p) => p.status !== 'SKIP'), [projects]);
+
   const counts = useMemo(() => {
-    const c = { ALL: projects.length };
+    const c = { ALL: activeProjects.length };
     for (const p of projects) c[p.status] = (c[p.status] || 0) + 1;
     return c;
-  }, [projects]);
+  }, [projects, activeProjects]);
 
-  const visible = filter === 'ALL' ? projects : projects.filter((p) => p.status === filter);
+  const visible = filter === 'ALL' ? activeProjects : projects.filter((p) => p.status === filter);
   const selectedProject = selection?.kind === 'existing' ? projects.find((p) => p.project_id === selection.id) || null : null;
 
   function confirmLeave() {
@@ -157,6 +163,12 @@ export default function ProjectsTab({ account, overview, settings, incomingDraft
             onSaved={(projectId) => {
               setPrefill(null);
               setSelection({ kind: 'existing', id: projectId });
+            }}
+            onSkipped={(projectId) => {
+              dirtyRef.current = false;
+              setPrefill(null);
+              const next = activeProjects.find((p) => p.project_id !== projectId);
+              setSelection(next ? { kind: 'existing', id: next.project_id } : null);
             }}
           />
         ) : (

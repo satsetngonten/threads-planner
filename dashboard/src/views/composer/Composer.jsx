@@ -10,6 +10,7 @@ import {
   Scissors,
   Send,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { useToast } from '../../components/Toast.jsx';
 import { Avatar, Spinner, StatusBadge } from '../../components/ui.jsx';
@@ -69,7 +70,7 @@ function toDraft(project, account, initialDraft) {
 const snapshot = (d) =>
   JSON.stringify([d.title, d.topic_tag, d.scheduledLocal, d.nodes.map((n) => [n.text, n.media_urls])]);
 
-export default function Composer({ account, project, initialDraft, settings, onSave, onSaved, onDirtyChange }) {
+export default function Composer({ account, project, initialDraft, settings, onSave, onSaved, onSkipped, onDirtyChange }) {
   const toast = useToast();
   const tz = account.timezone;
   const isAmazon = account.monetization_type === 'AMAZON_GLOBAL';
@@ -305,6 +306,41 @@ export default function Composer({ account, project, initialDraft, settings, onS
     }
   }
 
+  async function handleSkipDelete() {
+    if (draft.isNew) {
+      if (dirty && !window.confirm('Buang draft baru ini?')) return;
+      onSkipped?.(draft.project_id, true);
+      return;
+    }
+    const label = draft.title.trim() || draft.project_id;
+    if (!window.confirm(`Hapus "${label}" dari antrean aktif?\n\nStatus diubah menjadi SKIP dan jadwal dikosongkan (tetap bisa dilihat di tab SKIP).`)) {
+      return;
+    }
+    const payload = {
+      project_id: draft.project_id,
+      account_id: account.account_id,
+      title: draft.title.trim(),
+      topic_tag: draft.topic_tag.trim(),
+      thread_nodes_json: serializeNodes(draft.nodes),
+      scheduled_at: '',
+      status: 'SKIP',
+      notify_telegram: false,
+    };
+    setSaving('skip');
+    try {
+      await onSave(payload);
+      const next = { ...draft, scheduledLocal: '', status: 'SKIP', last_error: '' };
+      savedRef.current = snapshot(next);
+      setDraft(next);
+      toast.success('Draft dihapus dari antrean (SKIP) ✓');
+      onSkipped?.(draft.project_id, false);
+    } catch (err) {
+      toast.error(`Gagal menghapus: ${err.message}`);
+    } finally {
+      setSaving(null);
+    }
+  }
+
   const busy = !!saving || !!gen;
 
   return (
@@ -476,21 +512,35 @@ export default function Composer({ account, project, initialDraft, settings, onS
               </span>
             </p>
           )}
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <button className="btn-ghost" onClick={() => save('draft')} disabled={busy || !!draftBlock}>
-              {saving === 'draft' ? <Spinner size={15} /> : <Save size={15} />} Simpan Draft
-            </button>
-            <button className="btn-secondary" onClick={() => save('telegram')} disabled={busy || !!draftBlock}>
-              {saving === 'telegram' ? <Spinner size={15} /> : <Send size={15} />} Telegram
-            </button>
-            <button
-              className="btn-primary px-5"
-              onClick={() => save('approve')}
-              disabled={busy || approveIssues.length > 0}
-              title={approveIssues.join('\n') || 'Set status APPROVED'}
-            >
-              {saving === 'approve' ? <Spinner size={15} /> : <CalendarCheck size={15} />} Approve & Jadwalkan
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {draft.status !== 'SKIP' && (
+              <button
+                type="button"
+                className="btn-ghost mr-auto text-danger hover:bg-danger/10 hover:text-danger"
+                onClick={handleSkipDelete}
+                disabled={busy}
+                title="Hapus dari antrean & kosongkan jadwal (status SKIP)"
+              >
+                {saving === 'skip' ? <Spinner size={15} /> : <Trash2 size={15} />}
+                <span>Hapus</span>
+              </button>
+            )}
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              <button className="btn-ghost" onClick={() => save('draft')} disabled={busy || !!draftBlock}>
+                {saving === 'draft' ? <Spinner size={15} /> : <Save size={15} />} Simpan Draft
+              </button>
+              <button className="btn-secondary" onClick={() => save('telegram')} disabled={busy || !!draftBlock}>
+                {saving === 'telegram' ? <Spinner size={15} /> : <Send size={15} />} Telegram
+              </button>
+              <button
+                className="btn-primary px-5"
+                onClick={() => save('approve')}
+                disabled={busy || approveIssues.length > 0}
+                title={approveIssues.join('\n') || 'Set status APPROVED'}
+              >
+                {saving === 'approve' ? <Spinner size={15} /> : <CalendarCheck size={15} />} Approve & Jadwalkan
+              </button>
+            </div>
           </div>
         </div>
       )}

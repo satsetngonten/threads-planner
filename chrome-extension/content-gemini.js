@@ -110,10 +110,10 @@
         '',
         topicBlock,
         '',
-        'VARIASI HOOK (pilih 1 yang paling nampol untuk Node 1):',
-        '- Hemat / Dupe: "BISA HEMAT BANGET💸 / kirain mahal ternyata ramah kantong banget..."',
-        '- Problem → Solution: "Capek gak sih... / nyesel banget dulu asal beli sampe akhirnya nemu ini..."',
-        '- Review Jujur: "Ngerumpi dikit ya, awalnya skeptis banget tapi pas dateng gak nyangka..."',
+        'VARIASI HOOK (pilih 1 yang paling fresh & cocok untuk Node 1 — DILARANG pakai awalan "Capek gak sih"):',
+        '- Hemat / Dupe: contoh gaya "Kirain harganya ratusan ribu…", "Plot twist belanja bulan ini…", "Nemu yang harganya gak masuk akal bun…", "Yang lagi ngirit tapi pengen tetep cakep, merapat…"',
+        '- Problem → Solution: contoh gaya "Baru sadar salah pilih selama ini…", "Tim yang sering zonk pas checkout online, sini dulu…", "Dulu tuh ribet banget tiap mau… sampe akhirnya ketemu…", "Satu barang yang bikin hidup lebih enteng minggu ini…"',
+        '- Review Jujur: contoh gaya "Awalnya iseng doang masukin keranjang…", "Jujurly gak ekspek sebagus ini pas paket dateng…", "Fix gak nyesel setelah beberapa kali pake…", "Ngerumpi dikit ya, sempet ragu karena murah…"',
         '',
         'ATURAN CTA BIAR TINGGI KLIK & CHECKOUT:',
         '- Node 1 (Root Post): 2-3 baris hook yang bikin berhenti scroll & kepo, TANPA link eksternal, akhiri dengan pemicu buka komentar & save (mis. "Save dulu biar gak ilang pas gajian, aku spill lengkap di bawah ya 👇").',
@@ -573,15 +573,33 @@
         'Format: PAKET KURASI PRODUK (paket rekomendasi produk Shopee yang saling melengkapi).',
     };
 
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    const openers = {
+      hemat: [
+        'Kirain bakal mahal banget, ternyata harganya masih masuk akal banget bun',
+        'Plot twist belanja bulan ini: kualitas cakep tapi gak bikin dompet nangis',
+        'Yang lagi ngirit tapi tetep pengen tampil/punya barang estetik, merapat dulu',
+        'Bisa hemat banyak nih, nemu versi ramah kantong yang tampilannya gak murahan',
+      ],
+      problem: [
+        'Baru sadar selama ini tuh aku sering salah pilih pas checkout online',
+        'Tim yang suka bingung sendiri tiap mau nyari barang yang pas, sini ngumpul',
+        'Dulu tuh sering banget zonk pas belanja murah, untung akhirnya ketemu yang ini',
+        'Satu list yang beneran bikin hidup lebih praktis & gak perlu pusing mikir lagi',
+      ],
+      review: [
+        'Awalnya iseng doang masukin keranjang, eh pas dateng malah kepake terus',
+        'Jujurly gak ekspek sebagus ini buat harga segini, asli kaget pas unboxing',
+        'Ngerumpi dikit ya bestie, kemarin sempet ragu karena murah tapi ternyata oke banget',
+        'Fix gak nyesel udah checkout, ini detail barang yang paling sering ditanyain',
+      ],
+    };
+
     const hookGuide = {
-      hemat:
-        'ANGLE HOOK WAJIB — HEMAT / BUDGET FRIENDLY: tonjolkan selisih harga vs mall/brand besar (boleh sensor tipis kayak "infor*a / ik*a / za*a"), rasa "kok bisa semurah ini ya bun", dan efek bisa hemat ratusan ribu/jutaan.',
-      problem:
-        'ANGLE HOOK WAJIB — PROBLEM → SOLUTION: mulai dari keluhan sehari-hari yang relate banget ("capek gak sih tiap pagi bingung...", "nyesel banget kemarin asal beli malah zonk..."), lalu kasih solusi paket yang tinggal checkout.',
-      review:
-        'ANGLE HOOK WAJIB — REVIEW JUJUR / NGERUMPI: gaya curhat teman dekat ("ngerumpi dikit ya bestie/bun, awalnya skeptis banget kirain barang murah biasa..."), jujur & bikin penasaran pengen lihat isinya.',
-      auto:
-        'PILIH 1 ANGLE HOOK PALING NAMPOL dari 3 opsi ini:\n  (a) HEMAT: "BISA HEMAT JUTAAN💸 / kualitas setara mall tapi harga ramah kantong"\n  (b) PROBLEM→SOLUTION: "Capek gak sih... akhirnya nemu paket yang beneran pas"\n  (c) REVIEW JUJUR: "Ngerumpi dikit ya, awalnya skeptis tapi pas dateng gak nyangka sebagus ini"',
+      hemat: `ANGLE HOOK WAJIB — HEMAT / BUDGET FRIENDLY: tonjolkan selisih harga vs mall/brand besar (boleh sensor tipis kayak "infor*a / ik*a / za*a"). Inspirasi nuansa pembuka (jangan copy mentah, kembangkan natural): "${pick(openers.hemat)}".`,
+      problem: `ANGLE HOOK WAJIB — PROBLEM → SOLUTION: angkat keluhan sehari-hari yang relate lalu tawarkan paket yang tinggal checkout. Inspirasi nuansa pembuka (jangan copy mentah, kembangkan natural): "${pick(openers.problem)}".`,
+      review: `ANGLE HOOK WAJIB — REVIEW JUJUR / NGERUMPI: gaya curhat teman dekat yang jujur & bikin penasaran pengen lihat isinya. Inspirasi nuansa pembuka (jangan copy mentah, kembangkan natural): "${pick(openers.review)}".`,
+      auto: `PILIH 1 ANGLE HOOK PALING FRESH & NATURAL (rotasi bebas, jangan monoton). Inspirasi nuansa pembuka (jangan copy mentah):\n  (a) HEMAT: "${pick(openers.hemat)}"\n  (b) PROBLEM→SOLUTION: "${pick(openers.problem)}"\n  (c) REVIEW JUJUR: "${pick(openers.review)}"`,
     };
 
     const itemList = items
@@ -593,6 +611,7 @@
       'GAYA BAHASA WAJIB:',
       '- Pakai bahasa obrolan sehari-hari yang hangat & hidup ("jujurly", "bun", "bestie", "sumpah nyesel baru tau", "cakep banget gak sih", "asli worth it").',
       '- DILARANG pakai bahasa kaku/iklan robot AI seperti: "solusi terbaik", "temukan", "tingkatkan", "dapatkan sekarang", "jangan lewatkan", "berkualitas tinggi".',
+      '- DILARANG membuka kalimat hook dengan "Capek gak sih" atau mengulang kalimat template yang sama. Buat pembuka yang segar & natural.',
       '',
       presetGuide[preset] || presetGuide.custom,
       hookGuide[hookAngle] || hookGuide.auto,

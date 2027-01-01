@@ -766,10 +766,21 @@ async function handleGenerateBundle({ preset = 'fashion', hookAngle = 'auto', im
     }
     const totalNodes = 1 + chunks.length;
 
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    const tLabel = theme ? ` buat ${theme}` : '';
     const defaultHooks = {
-      hemat: `BISA HEMAT BANGET💸\nKirain bakal mahal, ternyata ${items.length} item ini ramah kantong banget${theme ? ` buat ${theme}` : ''}. Save dulu biar gak ilang pas gajian, aku spill di bawah ya 👇`,
-      problem: `Capek gak sih tiap mau checkout takut zonk? 😩\nNih ${items.length} item yang udah aku pilihin paling aman & kepake banget${theme ? ` buat ${theme}` : ''}. Cek lengkapnya di bawah ya 👇`,
-      review: `Ngerumpi dikit ya bun/bestie, awalnya aku skeptis banget…\nTapi pas lihat ${items.length} item ini tuh asli gak nyangka sebagus itu${theme ? ` buat ${theme}` : ''}. Aku spill semua di bawah 👇`,
+      hemat: pick([
+        `Kirain harganya bakal mahal💸\nTernyata ${items.length} item ini ramah kantong banget${tLabel}. Save dulu biar gak ilang pas gajian, aku spill di bawah ya 👇`,
+        `Plot twist belanja bulan ini✨\nNemu ${items.length} item cakep yang gak bikin dompet nangis${tLabel}. Link-nya udah aku rapiin di bawah 👇`,
+      ]),
+      problem: pick([
+        `Baru sadar selama ini sering salah pilih pas checkout online😅\nNih ${items.length} item yang paling aman & kepake banget${tLabel}. Cek di bawah ya 👇`,
+        `Tim yang suka bingung sendiri tiap nyari barang pas${tLabel}, sini ngumpul!\nAku udah pilihin ${items.length} item tinggal checkout 👇`,
+      ]),
+      review: pick([
+        `Awalnya iseng doang masukin keranjang…\nEh gak nyangka ${items.length} item ini sebagus itu${tLabel}. Aku spill satu-satu di bawah ya 👇`,
+        `Jujurly gak ekspek buat harga segini😭\nIni ${items.length} item favorit yang paling sering ditanyain${tLabel}. Link lengkap di bawah 👇`,
+      ]),
     };
     const fallbackPresetHook =
       preset === 'fashion'

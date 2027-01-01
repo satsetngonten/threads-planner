@@ -176,6 +176,7 @@ export default function Composer({ account, project, initialDraft, settings, onS
           '- Hemat: "Kirain harganya ratusan ribu…" / "Plot twist belanja bulan ini…" / "Yang lagi ngirit tapi pengen tetep cakep, merapat…"',
           '- Problem → Solution: "Baru sadar selama ini salah pilih…" / "Tim yang sering zonk pas checkout, sini dulu…" / "Satu barang yang bikin hidup lebih praktis…"',
           '- Review Jujur: "Awalnya iseng masukin keranjang…" / "Jujurly gak ekspek sebagus ini pas dateng…" / "Ngerumpi dikit ya, sempet ragu karena murah…"',
+          '- Storytelling: "Kemarin pas acara, ada yang nyamperin nanya beli di mana…" / "Cerita dikit bun, awalnya iseng nyobain gara-gara lewat di beranda…"',
           '',
           'ATURAN CTA & FORMAT:',
           '1. Balas HANYA 1 blok kode ```json valid:',

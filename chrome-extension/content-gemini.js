@@ -114,6 +114,7 @@
         '- Hemat / Dupe: contoh gaya "Kirain harganya ratusan ribu…", "Plot twist belanja bulan ini…", "Nemu yang harganya gak masuk akal bun…", "Yang lagi ngirit tapi pengen tetep cakep, merapat…"',
         '- Problem → Solution: contoh gaya "Baru sadar salah pilih selama ini…", "Tim yang sering zonk pas checkout online, sini dulu…", "Dulu tuh ribet banget tiap mau… sampe akhirnya ketemu…", "Satu barang yang bikin hidup lebih enteng minggu ini…"',
         '- Review Jujur: contoh gaya "Awalnya iseng doang masukin keranjang…", "Jujurly gak ekspek sebagus ini pas paket dateng…", "Fix gak nyesel setelah beberapa kali pake…", "Ngerumpi dikit ya, sempet ragu karena murah…"',
+        '- Storytelling: contoh gaya "Kemarin pas acara keluarga, ada yang nyamperin nanya…", "Cerita dikit bun, awalnya cuma iseng nyobain…", "Gara-gara lewat di FYP kemarin, akhirnya aku buktiin sendiri…", "Minggu lalu iseng ganti suasana, eh malah kepake tiap hari…"',
         '',
         'ATURAN CTA BIAR TINGGI KLIK & CHECKOUT:',
         '- Node 1 (Root Post): 2-3 baris hook yang bikin berhenti scroll & kepo, TANPA link eksternal, akhiri dengan pemicu buka komentar & save (mis. "Save dulu biar gak ilang pas gajian, aku spill lengkap di bawah ya 👇").',
@@ -593,13 +594,20 @@
         'Ngerumpi dikit ya bestie, kemarin sempet ragu karena murah tapi ternyata oke banget',
         'Fix gak nyesel udah checkout, ini detail barang yang paling sering ditanyain',
       ],
+      story: [
+        'Kemarin pas acara, tiba-tiba ada yang nyamperin nanya beli di mana',
+        'Cerita dikit ya bun, awalnya cuma iseng nyobain gara-gara lewat di beranda',
+        'Gara-gara satu rekomendasi minggu lalu, aku jadi buktiin sendiri dan ternyata nagih',
+        'Dari yang tadinya ragu, eh sekarang malah jadi andalan tiap kali butuh',
+      ],
     };
 
     const hookGuide = {
       hemat: `ANGLE HOOK WAJIB — HEMAT / BUDGET FRIENDLY: tonjolkan selisih harga vs mall/brand besar (boleh sensor tipis kayak "infor*a / ik*a / za*a"). Inspirasi nuansa pembuka (jangan copy mentah, kembangkan natural): "${pick(openers.hemat)}".`,
       problem: `ANGLE HOOK WAJIB — PROBLEM → SOLUTION: angkat keluhan sehari-hari yang relate lalu tawarkan paket yang tinggal checkout. Inspirasi nuansa pembuka (jangan copy mentah, kembangkan natural): "${pick(openers.problem)}".`,
       review: `ANGLE HOOK WAJIB — REVIEW JUJUR / NGERUMPI: gaya curhat teman dekat yang jujur & bikin penasaran pengen lihat isinya. Inspirasi nuansa pembuka (jangan copy mentah, kembangkan natural): "${pick(openers.review)}".`,
-      auto: `PILIH 1 ANGLE HOOK PALING FRESH & NATURAL (rotasi bebas, jangan monoton). Inspirasi nuansa pembuka (jangan copy mentah):\n  (a) HEMAT: "${pick(openers.hemat)}"\n  (b) PROBLEM→SOLUTION: "${pick(openers.problem)}"\n  (c) REVIEW JUJUR: "${pick(openers.review)}"`,
+      story: `ANGLE HOOK WAJIB — STORYTELLING: buka dengan potongan cerita singkat yang hidup & relatable (kejadian kecil, ditanyain teman/keluarga, atau momen pertama nyobain) lalu sambungkan natural ke daftar produknya. Inspirasi nuansa pembuka (jangan copy mentah, kembangkan natural): "${pick(openers.story)}".`,
+      auto: `PILIH 1 ANGLE HOOK PALING FRESH & NATURAL (rotasi bebas, jangan monoton). Inspirasi nuansa pembuka (jangan copy mentah):\n  (a) HEMAT: "${pick(openers.hemat)}"\n  (b) PROBLEM→SOLUTION: "${pick(openers.problem)}"\n  (c) REVIEW JUJUR: "${pick(openers.review)}"\n  (d) STORYTELLING: "${pick(openers.story)}"`,
     };
 
     const itemList = items

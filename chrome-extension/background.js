@@ -781,6 +781,10 @@ async function handleGenerateBundle({ preset = 'fashion', hookAngle = 'auto', im
         `Awalnya iseng doang masukin keranjang…\nEh gak nyangka ${items.length} item ini sebagus itu${tLabel}. Aku spill satu-satu di bawah ya 👇`,
         `Jujurly gak ekspek buat harga segini😭\nIni ${items.length} item favorit yang paling sering ditanyain${tLabel}. Link lengkap di bawah 👇`,
       ]),
+      story: pick([
+        `Kemarin pas acara, ada yang nyamperin nanya beli di mana🤭\nDaripada bales satu-satu, aku spill ${items.length} item-nya lengkap di bawah ya${tLabel} 👇`,
+        `Cerita dikit ya bun, awalnya iseng nyobain gara-gara lewat di beranda…\nEh malah kepake terus! Ini ${items.length} item-nya${tLabel} 👇`,
+      ]),
     };
     const fallbackPresetHook =
       preset === 'fashion'

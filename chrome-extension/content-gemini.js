@@ -233,8 +233,18 @@
     if (codeBlocks.length) {
       for (let i = codeBlocks.length - 1; i >= 0; i--) {
         const txt = codeBlocks[i].innerText || codeBlocks[i].textContent || '';
-        if (txt.includes('"nodes"')) return txt;
+        if (
+          txt.includes('"nodes"') ||
+          txt.includes('"hook"') ||
+          txt.includes('"items"') ||
+          txt.includes('"short_label"')
+        ) {
+          return txt;
+        }
       }
+      // Fallback: last code block if it looks like a JSON object
+      const lastBlock = (codeBlocks[codeBlocks.length - 1].innerText || codeBlocks[codeBlocks.length - 1].textContent || '').trim();
+      if (lastBlock.startsWith('{')) return lastBlock;
     }
     const textEl = queryFirst(selectors.responseText, container) || container;
     return textEl.innerText || textEl.textContent || '';
@@ -267,7 +277,7 @@
     throw new Error('Gagal mem-parse JSON dari respons Gemini. Coba ulangi generate.');
   }
 
-  function waitForGeneration(selectors, prevCount, timeouts) {
+  function waitForGeneration(selectors, prevCount, timeouts, { requireJson = false } = {}) {
     const maxMs = timeouts?.geminiMs || 180000;
     const stableMs = timeouts?.stableMs || 2500;
 
@@ -286,6 +296,20 @@
         fn(val);
       };
 
+      const looksComplete = (txt) => {
+        if (!txt || txt.length <= 10) return false;
+        if (!requireJson) return true;
+        const first = txt.indexOf('{');
+        const last = txt.lastIndexOf('}');
+        if (first === -1 || last <= first) return false;
+        try {
+          JSON.parse(txt.slice(first, last + 1));
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
       const check = () => {
         if (done) return;
         const responses = queryAll(selectors.responseContainer);
@@ -301,7 +325,7 @@
           stableTimer = null;
         }
 
-        if (!isStreaming && currentText.length > 10 && !stableTimer) {
+        if (!isStreaming && looksComplete(currentText) && !stableTimer) {
           stableTimer = setTimeout(() => {
             if (!queryFirst(selectors.stopButton)) {
               finish(resolve, lastText);
@@ -422,16 +446,35 @@
         fn(val);
       };
 
+      const isUserOrPreviewImg = (img) =>
+        !!img.closest('user-query, uploader-file-preview, .file-preview-container, rich-textarea');
+
       const check = () => {
         if (done) return;
+        const isStreaming = !!queryFirst(selectors.stopButton);
+        if (isStreaming) return;
+
+        // 1) Prefer inside the newest model response
         const responses = queryAll(selectors.responseContainer);
-        if (responses.length <= prevResponseCount) return;
-        const latest = responses[responses.length - 1];
-        const imgs = collectLargeImages(latest, 300);
-        for (const [src, img] of imgs.entries()) {
-          if (!existingSrcs.has(src)) {
-            finish(resolve, img);
-            return;
+        if (responses.length > prevResponseCount) {
+          const latest = responses[responses.length - 1];
+          const imgs = collectLargeImages(latest, 250);
+          for (const [src, img] of imgs.entries()) {
+            if (!existingSrcs.has(src) && !isUserOrPreviewImg(img)) {
+              finish(resolve, img);
+              return;
+            }
+          }
+        }
+
+        // 2) Fallback: scan whole document for any new large generated image (excluding user uploads)
+        const allImgs = collectLargeImages(document, 250);
+        for (const [src, img] of allImgs.entries()) {
+          if (!existingSrcs.has(src) && !isUserOrPreviewImg(img)) {
+            if (img.closest('model-response, message-content, .model-response, [data-test-id="model-response"]')) {
+              finish(resolve, img);
+              return;
+            }
           }
         }
       };
@@ -479,7 +522,7 @@
     await sleep(400);
     await waitAndClickSend(inputEl, selectors);
 
-    const rawText = await waitForGeneration(selectors, prevCount, timeouts);
+    const rawText = await waitForGeneration(selectors, prevCount, timeouts, { requireJson: true });
     const parsed = parseStrictJson(rawText);
 
     parsed.nodes.forEach((n, i) => {
@@ -649,7 +692,7 @@
 
     let parsed = null;
     try {
-      const rawText = await waitForGeneration(selectors, prevCount, timeouts);
+      const rawText = await waitForGeneration(selectors, prevCount, timeouts, { requireJson: true });
       parsed = parseBundleJson(rawText);
     } catch (err) {
       warnings.push(`Hook Gemini fallback dipakai: ${err?.message || err}`);

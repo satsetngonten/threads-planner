@@ -68,9 +68,15 @@
     });
   }
 
-  function buildPrompt(account, project) {
+  function resolveDefaultContentMode(mon) {
+    if (mon === 'DIGITAL_PRODUCT') return 'digital_product';
+    return 'affiliate';
+  }
+
+  function buildPrompt(account, project, contentModeOverride = '', langOverride = '') {
     const mon = String(account?.monetization_type || 'SHOPEE_ID').toUpperCase();
-    const lang = String(account?.language || 'id').toLowerCase();
+    const lang = String(langOverride || account?.language || 'id').toLowerCase();
+    const mode = String(contentModeOverride || project?.content_mode || resolveDefaultContentMode(mon)).toLowerCase();
     const niche = account?.niche || 'General';
     const handle = account?.handle || '';
 
@@ -89,7 +95,7 @@
     })();
 
     const topicBlock = [
-      project?.title ? `Judul/Produk: ${project.title}` : '',
+      project?.title ? `Judul/Topik: ${project.title}` : '',
       project?.topic_tag ? `Topic tag: ${project.topic_tag}` : '',
       brief ? `Detail:\n${brief}` : '',
     ]
@@ -97,30 +103,52 @@
       .join('\n');
 
     if (lang.startsWith('id')) {
-      const styleNote =
-        mon === 'DIGITAL_PRODUCT'
-          ? 'Gaya: edukatif & storytelling akrab (masalah -> solusi -> soft CTA produk digital di balasan terakhir).'
-          : mon === 'AMAZON_GLOBAL'
-            ? 'Gaya: jujur, santai, to-the-point. Jangan tulis #ad atau disclosure (ditambahkan otomatis saat publish).'
-            : 'Gaya: bahasa sehari-hari super akrab kayak anak muda / ibu-ibu lagi ngerumpi ("bun", "bestie", "jujurly", "nyesel baru tau", "asli cakep banget"). DILARANG pakai bahasa kaku/iklan AI seperti: "solusi terbaik", "temukan", "tingkatkan", "dapatkan sekarang", "jangan lewatkan".';
+      const modeInstructionsId = {
+        persona: [
+          'MODE KONTEN: BANGUN PERSONA / PERSONAL BRAND (TANPA JUALAN & TANPA LINK).',
+          '- Tujuan: bangun kepercayaan, followers baru, save, dan diskusi ramai di komentar.',
+          '- Node 1 (Root Post): opini/insight tajam atau fakta relatable yang bikin orang berhenti scroll (0 link).',
+          '- Node 2-3: sudut pandang jujur, contoh nyata, atau pengalaman pribadi singkat.',
+          '- Node terakhir: pertanyaan santai pemicu komentar ("Kalau kamu tim mana?", "Menurutmu gimana bun?"). DILARANG menyisipkan link produk.',
+        ],
+        storytelling: [
+          'MODE KONTEN: STORYTELLING (CERITA HIDUP / PENGALAMAN).',
+          '- Tujuan: koneksi emosional, share, dan membangun karakter akun.',
+          '- Node 1 (Root Post): buka dengan potongan momen nyata yang bikin kepo (DILARANG pakai awalan "Capek gak sih").',
+          '- Node 2-3: konflik kecil, proses, dan titik balik / pelajaran yang didapat.',
+          '- Node terakhir: takeaway reflektif + pertanyaan hangat untuk pembaca (tanpa jualan kasar; link hanya jika diminta di detail).',
+        ],
+        digital_product: [
+          'MODE KONTEN: PRODUK DIGITAL (template, ebook, kelas, tools).',
+          '- Tujuan: edukasi + tunjukkan hasil nyata → soft CTA ke landing page.',
+          '- Node 1 (Root Post): masalah spesifik & hasil yang dirasakan (0 link).',
+          '- Node 2-3: value praktis, ringkasan cara kerja / isi utama produk digitalnya.',
+          '- Node terakhir: soft CTA + link produk digital (atau placeholder https://LINK_PRODUK_DIGITAL).',
+        ],
+        affiliate: [
+          mon === 'AMAZON_GLOBAL'
+            ? 'MODE KONTEN: AFFILIATE AMAZON GLOBAL (jangan tulis #ad atau disclosure — otomatis ditambahkan saat publish).'
+            : 'MODE KONTEN: AFFILIATE SHOPEE INDONESIA ("racun Shopee" yang jujur & natural).',
+          'VARIASI HOOK (pilih 1 yang paling fresh untuk Node 1 — DILARANG pakai awalan "Capek gak sih"):',
+          '- Hemat / Dupe: "Kirain harganya ratusan ribu…" / "Plot twist belanja bulan ini…" / "Yang lagi ngirit tapi pengen tetep cakep, merapat…"',
+          '- Problem → Solution: "Baru sadar salah pilih selama ini…" / "Tim yang sering zonk pas checkout online, sini dulu…"',
+          '- Review Jujur: "Awalnya iseng doang masukin keranjang…" / "Jujurly gak ekspek sebagus ini pas paket dateng…"',
+          '- Storytelling: "Kemarin pas acara, ada yang nyamperin nanya…" / "Cerita dikit bun, awalnya cuma iseng nyobain…"',
+          '- Node 1 (Root Post): 2-3 baris hook bikin kepo, TANPA link eksternal, pemicu save & buka komentar.',
+          '- Node 2 sampai akhir: keunggulan singkat + link produk (atau placeholder https://s.shopee.co.id/LINK_AFILIASI) + CTA urgensi halus di node terakhir.',
+        ],
+      };
 
       return [
         `Buatkan 1 utas (thread) Threads terdiri dari 3-4 node${handle ? ` untuk akun @${handle}` : ''} (niche: ${niche}).`,
-        styleNote,
+        'Gaya bahasa: obrolan sehari-hari yang hangat & akrab ala anak muda / ibu-ibu lagi ngerumpi ("bun", "bestie", "jujurly", "nyesel baru tau"). DILARANG pakai bahasa kaku/iklan AI ("solusi terbaik", "temukan", "tingkatkan", "dapatkan sekarang", "jangan lewatkan", "Capek gak sih").',
+        '',
+        ...(modeInstructionsId[mode] || modeInstructionsId.affiliate),
         '',
         topicBlock,
         '',
-        'VARIASI HOOK (pilih 1 yang paling fresh & cocok untuk Node 1 — DILARANG pakai awalan "Capek gak sih"):',
-        '- Hemat / Dupe: contoh gaya "Kirain harganya ratusan ribu…", "Plot twist belanja bulan ini…", "Nemu yang harganya gak masuk akal bun…", "Yang lagi ngirit tapi pengen tetep cakep, merapat…"',
-        '- Problem → Solution: contoh gaya "Baru sadar salah pilih selama ini…", "Tim yang sering zonk pas checkout online, sini dulu…", "Dulu tuh ribet banget tiap mau… sampe akhirnya ketemu…", "Satu barang yang bikin hidup lebih enteng minggu ini…"',
-        '- Review Jujur: contoh gaya "Awalnya iseng doang masukin keranjang…", "Jujurly gak ekspek sebagus ini pas paket dateng…", "Fix gak nyesel setelah beberapa kali pake…", "Ngerumpi dikit ya, sempet ragu karena murah…"',
-        '- Storytelling: contoh gaya "Kemarin pas acara keluarga, ada yang nyamperin nanya…", "Cerita dikit bun, awalnya cuma iseng nyobain…", "Gara-gara lewat di FYP kemarin, akhirnya aku buktiin sendiri…", "Minggu lalu iseng ganti suasana, eh malah kepake tiap hari…"',
-        '',
-        'ATURAN CTA BIAR TINGGI KLIK & CHECKOUT:',
-        '- Node 1 (Root Post): 2-3 baris hook yang bikin berhenti scroll & kepo, TANPA link eksternal, akhiri dengan pemicu buka komentar & save (mis. "Save dulu biar gak ilang pas gajian, aku spill lengkap di bawah ya 👇").',
-        '- Node 2 sampai akhir: cerita/poin keunggulan singkat + link produk (atau placeholder https://s.shopee.co.id/LINK_AFILIASI).',
-        '- Node terakhir: CTA halus + urgensi ringan yang natural (mis. "Cek dulu selagi stok & vouchernya masih ada, takut banget keburu sold out 😭✨").',
-        '- Setiap node.text MAKSIMAL 480 byte UTF-8 dan MAKSIMAL 5 link unik.',
+        'ATURAN TEKNIS:',
+        '- Setiap node.text MAKSIMAL 480 byte UTF-8 dan MAKSIMAL 5 link unik (Node 1 WAJIB 0 link).',
         '- Balas HANYA 1 blok kode ```json valid sesuai format ini (tanpa teks lain di luar blok):',
         '```json',
         '{',
@@ -129,8 +157,8 @@
         '  "nodes": [',
         '    {',
         '      "step": 1,',
-        '      "text": "Hook akrab ala ngerumpi tanpa link...",',
-        '      "image_prompts": ["Photorealistic editorial photo prompt in English for Google Flow AI (max 1-2 total)"]',
+        '      "text": "Hook akrab tanpa link...",',
+        '      "image_prompts": ["Photorealistic English photo prompt (0-2 total, no text/watermark)"]',
         '    }',
         '  ]',
         '}',
@@ -140,18 +168,44 @@
         .join('\n');
     }
 
+    const modeInstructionsEn = {
+      persona: [
+        'CONTENT MODE: PERSONAL BRAND / AUTHORITY (ZERO SALES, ZERO LINKS).',
+        '- Node 1: sharp opinion, relatable truth, or counter-intuitive insight (0 links).',
+        '- Node 2-3: honest perspective, mini example, or lived experience.',
+        '- Final node: conversational question that invites replies.',
+      ],
+      storytelling: [
+        'CONTENT MODE: STORYTELLING.',
+        '- Node 1: vivid opening scene or specific moment that sparks curiosity (0 links).',
+        '- Node 2-3: tension, turning point, and honest lesson learned.',
+        '- Final node: reflective takeaway + warm question for readers.',
+      ],
+      digital_product: [
+        'CONTENT MODE: DIGITAL PRODUCT (template, ebook, course, micro-tool).',
+        '- Node 1: relatable pain point + tangible outcome (0 links).',
+        '- Node 2-3: actionable value / quick breakdown of how the system works.',
+        '- Final node: soft CTA + landing page link placeholder (https://YOUR_LINK).',
+      ],
+      affiliate: [
+        mon === 'AMAZON_GLOBAL'
+          ? 'CONTENT MODE: AMAZON AFFILIATE (do NOT write #ad or disclosure — auto-appended on publish; editorial AI scene prompts ONLY, no Amazon photos).'
+          : 'CONTENT MODE: AFFILIATE PRODUCT THREAD.',
+        '- Node 1: scroll-stopping hook (budget dupe / problem-solution / honest review / mini-story), ZERO external links.',
+        '- Node 2..N: concise benefits + affiliate link + natural soft urgency CTA.',
+      ],
+    };
+
     return [
       `Write a 3-4 node Threads thread${handle ? ` for @${handle}` : ''} (niche: ${niche}, monetization: ${mon}).`,
-      mon === 'AMAZON_GLOBAL'
-        ? 'Style: crisp and trustworthy. Do NOT include #ad or disclosure text (auto-appended on publish).'
-        : 'Style: conversational, scroll-stopping hook, value-first, soft CTA.',
+      'Tone: human, conversational, candid. Avoid robotic AI clichés like "unlock", "game-changer", "elevate", "discover", "don\'t miss out".',
+      '',
+      ...(modeInstructionsEn[mode] || modeInstructionsEn.affiliate),
       '',
       topicBlock,
       '',
-      'RULES:',
-      '- Node 1: strong hook, NO external links.',
-      '- Node 2..N: concise benefits/review + product link + soft CTA.',
-      '- Each node.text MUST be <= 480 UTF-8 bytes and <= 5 unique URLs.',
+      'TECHNICAL RULES:',
+      '- Each node.text MUST be <= 480 UTF-8 bytes and <= 5 unique URLs (Node 1 has 0 links).',
       '- Reply with ONLY ONE valid ```json code block:',
       '```json',
       '{',
@@ -161,7 +215,7 @@
       '    {',
       '      "step": 1,',
       '      "text": "Hook with no links...",',
-      '      "image_prompts": ["Photorealistic English prompt for Google Flow AI (1-2 total)"]',
+      '      "image_prompts": ["Photorealistic English prompt (0-2 total, no text/watermark)"]',
       '    }',
       '  ]',
       '}',
@@ -505,10 +559,10 @@
   }
 
   async function runGeminiGenerate(msg) {
-    const { account, project, selectors, timeouts, referenceImage, generateImageInGemini } = msg;
+    const { account, project, selectors, timeouts, referenceImage, generateImageInGemini, contentMode, langOverride } = msg;
     const inputEl = await waitForElement(selectors.input, 20000);
     const prevCount = queryAll(selectors.responseContainer).length;
-    const prompt = buildPrompt(account, project);
+    const prompt = buildPrompt(account, project, contentMode, langOverride);
     const warnings = [];
 
     // 1) Optionally attach the real Shopee reference photo before sending the thread prompt.

@@ -76,6 +76,9 @@ export default function Composer({ account, project, initialDraft, settings, onS
   const isAmazon = account.monetization_type === 'AMAZON_GLOBAL';
 
   const [draft, setDraft] = useState(() => toDraft(project, account, initialDraft));
+  const [contentMode, setContentMode] = useState(() =>
+    account.monetization_type === 'DIGITAL_PRODUCT' ? 'digital_product' : 'affiliate',
+  );
   const [saving, setSaving] = useState(null);
   const [gen, setGen] = useState(null);
   const savedRef = useRef(initialDraft ? '' : snapshot(draft));
@@ -162,43 +165,49 @@ export default function Composer({ account, project, initialDraft, settings, onS
   function handleOpenGemini() {
     const mon = String(account.monetization_type || 'SHOPEE_ID').toUpperCase();
     const lang = String(account.language || 'id').toLowerCase();
-    const topic = draft.title.trim() || '[ISI TOPIK / PRODUK]';
+    const topic = draft.title.trim() || (lang.startsWith('id') ? '[ISI TOPIK / PRODUK / CERITA]' : '[ENTER TOPIC / PRODUCT]');
     const existing = draft.nodes.map((n) => n.text.trim()).filter(Boolean).join('\n---\n');
+    const modeId = {
+      persona: 'MODE: BANGUN PERSONA (0 link). Node 1 = opini/insight relatable; Node 2-3 = sudut pandang & pengalaman; Node akhir = pertanyaan pemicu komentar.',
+      storytelling: 'MODE: STORYTELLING. Node 1 = momen pembuka yang bikin kepo; Node 2-3 = konflik kecil & pelajaran; Node akhir = takeaway hangat + pertanyaan.',
+      digital_product: 'MODE: PRODUK DIGITAL. Node 1 = masalah + hasil nyata (0 link); Node 2-3 = value/cara kerja; Node akhir = soft CTA + https://LINK_PRODUK_DIGITAL.',
+      affiliate: 'MODE: AFFILIATE. Node 1 = hook fresh (hemat / problem-solution / review jujur / storytelling, 0 link); Node 2..N = rekomendasi + link + CTA urgensi halus.',
+    };
+    const modeEn = {
+      persona: 'CONTENT MODE: PERSONAL BRAND / AUTHORITY (0 links). Node 1 = sharp opinion/insight; final node = reply-sparking question.',
+      storytelling: 'CONTENT MODE: STORYTELLING. Node 1 = vivid opening moment (0 links); middle = tension & lesson; final = reflective takeaway.',
+      digital_product: 'CONTENT MODE: DIGITAL PRODUCT. Node 1 = pain + outcome (0 links); middle = value breakdown; final = soft CTA + https://YOUR_LINK.',
+      affiliate: 'CONTENT MODE: AFFILIATE. Node 1 = scroll-stopping hook (0 links); Node 2..N = benefits + link + soft urgency CTA.',
+    };
     const prompt = lang.startsWith('id')
       ? [
           `Buatkan 1 utas Threads 3-4 node untuk @${account.handle} (niche: ${account.niche || 'General'}, monetisasi: ${mon}).`,
-          'GAYA BAHASA: bahasa obrolan sehari-hari kayak anak muda & ibu-ibu lagi ngerumpi ("bun", "bestie", "jujurly", "nyesel baru tau", "cakep banget gak sih"). DILARANG pakai bahasa iklan kaku AI ("solusi terbaik", "temukan", "tingkatkan", "dapatkan sekarang", "jangan lewatkan").',
+          'GAYA BAHASA: obrolan sehari-hari kayak anak muda & ibu-ibu lagi ngerumpi ("bun", "bestie", "jujurly", "nyesel baru tau"). DILARANG pakai bahasa iklan kaku AI ("solusi terbaik", "temukan", "tingkatkan", "dapatkan sekarang", "jangan lewatkan", "Capek gak sih").',
+          modeId[contentMode] || modeId.affiliate,
           `Topik / Produk: ${topic}`,
           draft.topic_tag ? `Topic tag: ${draft.topic_tag}` : '',
           existing ? `Draft saat ini:\n${existing}` : '',
           '',
-          'PILIH 1 VARIASI HOOK UNTUK NODE 1 (DILARANG mengawali dengan "Capek gak sih"):',
-          '- Hemat: "Kirain harganya ratusan ribu…" / "Plot twist belanja bulan ini…" / "Yang lagi ngirit tapi pengen tetep cakep, merapat…"',
-          '- Problem → Solution: "Baru sadar selama ini salah pilih…" / "Tim yang sering zonk pas checkout, sini dulu…" / "Satu barang yang bikin hidup lebih praktis…"',
-          '- Review Jujur: "Awalnya iseng masukin keranjang…" / "Jujurly gak ekspek sebagus ini pas dateng…" / "Ngerumpi dikit ya, sempet ragu karena murah…"',
-          '- Storytelling: "Kemarin pas acara, ada yang nyamperin nanya beli di mana…" / "Cerita dikit bun, awalnya iseng nyobain gara-gara lewat di beranda…"',
-          '',
-          'ATURAN CTA & FORMAT:',
+          'ATURAN FORMAT:',
           '1. Balas HANYA 1 blok kode ```json valid:',
           '   { "title": "...", "topic_tag": "1-50 karakter tanpa . dan &", "nodes": [{ "step": 1, "text": "<= 480 byte UTF-8, <= 5 URL, TANPA URL di step 1", "image_prompts": ["English prompt for Google Flow AI"] }] }',
-          '2. Node 1: akhiri pemicu save & buka komentar (mis. "Save dulu biar gak ilang pas gajian, link aku spill di bawah ya 👇").',
-          '3. Node terakhir: CTA halus + urgensi natural (mis. "Cek dulu selagi stok & vouchernya masih ada ya 😭✨").',
         ]
           .filter(Boolean)
           .join('\n')
       : [
-          'You are a conversational Threads affiliate copywriter (zero robotic ad language).',
+          'You are a conversational Threads copywriter (zero robotic AI clichés).',
           `Account: @${account.handle} | Niche: ${account.niche || 'General'} | Monetization: ${mon} | Language: ${lang}`,
+          modeEn[contentMode] || modeEn.affiliate,
           `Topic / Brief: ${topic}`,
           draft.topic_tag ? `Preferred Topic Tag: ${draft.topic_tag}` : '',
           existing ? `Existing draft:\n${existing}` : '',
           '',
           'STRICT CONSTRAINTS:',
           '1. Output ONLY a valid JSON object inside a ```json code block.',
-          '2. Schema: { "title": "...", "topic_tag": "1-50 chars no . or &", "nodes": [{ "step": 1, "text": "<= 480 UTF-8 bytes, <= 5 URLs, NO URL in step 1", "image_prompts": ["English prompt for Google Flow AI"] }] }',
+          '2. Schema: { "title": "...", "topic_tag": "1-50 chars no . or &", "nodes": [{ "step": 1, "text": "<= 480 UTF-8 bytes, <= 5 URLs, NO URL in step 1", "image_prompts": ["English photorealistic prompt"] }] }',
           mon === 'AMAZON_GLOBAL'
             ? '3. Use photorealistic editorial scene prompts only (NO Amazon product photos, NO #ad text — appended on publish).'
-            : '3. Node 1 = strong hook (hemat / problem-solution / honest review) with zero links; final node = soft urgency CTA.',
+            : '3. Node 1 must have 0 external links.',
         ]
           .filter(Boolean)
           .join('\n');
@@ -234,6 +243,7 @@ export default function Composer({ account, project, initialDraft, settings, onS
             topic_tag: draft.topic_tag,
             scheduled_at: scheduledISO,
             status: draft.status,
+            content_mode: contentMode,
             thread_nodes_json: serializeNodes(draft.nodes),
           },
           r2Config: { r2UploadUrl: settings.r2UploadUrl, r2UploadApiKey: settings.r2UploadApiKey },
@@ -450,6 +460,19 @@ export default function Composer({ account, project, initialDraft, settings, onS
           <button className="btn-secondary h-8 px-3.5" onClick={handleAutoSplit} disabled={busy}>
             <Scissors size={15} /> Auto-Split (maks 5 link)
           </button>
+          <select
+            aria-label="Mode konten"
+            title="Pilih mode konten untuk prompt Gemini"
+            value={contentMode}
+            onChange={(e) => setContentMode(e.target.value)}
+            disabled={busy}
+            className="h-8 rounded-full border border-line bg-canvas px-3 text-xs font-semibold text-fg outline-none hover:border-muted"
+          >
+            <option value="affiliate">Mode: Affiliate</option>
+            <option value="persona">Mode: Persona</option>
+            <option value="storytelling">Mode: Storytelling</option>
+            <option value="digital_product">Mode: Produk Digital</option>
+          </select>
           <button className="btn-secondary h-8 px-3.5" onClick={handleGenerate} disabled={busy}>
             {gen ? <Spinner size={15} /> : <Sparkles size={15} />} Generate via Extension
           </button>

@@ -29,30 +29,44 @@ async function copyText(text, btn, defaultLabel = 'Copy') {
   }
 }
 
-function buildGeminiPrompt(brief, accountId) {
-  const topic = brief.trim() || '[ISI TOPIK / PRODUK DI SINI]';
+function buildGeminiPrompt(brief, accountId, contentMode = 'affiliate', lang = 'id') {
+  const topic = brief.trim() || (lang === 'en' ? '[ENTER TOPIC / PRODUCT]' : '[ISI TOPIK / PRODUK / CERITA]');
   const accLine = accountId ? `Account ID: ${accountId}` : '';
+
+  if (lang === 'en') {
+    const modeEn = {
+      persona: 'CONTENT MODE: PERSONAL BRAND / AUTHORITY (0 links). Node 1 = sharp opinion/insight; final node = reply-sparking question.',
+      storytelling: 'CONTENT MODE: STORYTELLING (0 links). Node 1 = vivid opening moment; middle = tension & lesson; final = reflective takeaway.',
+      digital_product: 'CONTENT MODE: DIGITAL PRODUCT. Node 1 = pain + outcome (0 links); middle = value breakdown; final = soft CTA + https://YOUR_LINK.',
+      affiliate: 'CONTENT MODE: AFFILIATE. Node 1 = scroll-stopping hook (0 links); Node 2..N = benefits + link + soft urgency CTA.',
+    };
+    return [
+      'Write a 3-4 node Threads thread. Tone: human, candid, conversational (no robotic AI clichés).',
+      accLine,
+      modeEn[contentMode] || modeEn.affiliate,
+      `Topic / Brief: ${topic}`,
+      '',
+      'Output ONLY a valid ```json code block:',
+      '{ "title": "...", "topic_tag": "1-50 chars no . or &", "nodes": [{ "step": 1, "text": "<= 480 UTF-8 bytes, <= 5 URLs, 0 URL in step 1", "image_prompts": ["English photorealistic prompt"] }] }',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  const modeId = {
+    persona: 'MODE: BANGUN PERSONA (0 link). Node 1 = opini/insight relatable; Node 2-3 = sudut pandang & pengalaman; Node akhir = pertanyaan pemicu komentar.',
+    storytelling: 'MODE: STORYTELLING. Node 1 = momen pembuka yang bikin kepo; Node 2-3 = konflik kecil & pelajaran; Node akhir = takeaway hangat + pertanyaan.',
+    digital_product: 'MODE: PRODUK DIGITAL. Node 1 = masalah + hasil nyata (0 link); Node 2-3 = value/cara kerja; Node akhir = soft CTA + https://LINK_PRODUK_DIGITAL.',
+    affiliate: 'MODE: AFFILIATE SHOPEE. Node 1 = hook fresh (hemat / problem-solution / review jujur / storytelling, 0 link); Node 2..N = review singkat + link + CTA urgensi halus.',
+  };
   return [
-    'You are an expert Threads affiliate copywriter.',
+    'Buatkan 1 utas Threads 3-4 node dengan bahasa sehari-hari akrab kayak anak muda / ibu-ibu lagi ngerumpi (DILARANG pakai "Capek gak sih" atau bahasa iklan kaku AI).',
     accLine,
-    `Topic / Product Brief: ${topic}`,
+    modeId[contentMode] || modeId.affiliate,
+    `Topik / Brief: ${topic}`,
     '',
-    'Write a high-converting Threads thread (3-5 nodes) in conversational Indonesian.',
-    'STRICT CONSTRAINTS:',
-    '1. Output ONLY a valid JSON object inside a ```json code block.',
-    '2. Schema:',
-    '{',
-    '  "title": "short internal title",',
-    '  "topic_tag": "1-50 chars, NO period . and NO ampersand &",',
-    '  "nodes": [',
-    '    {',
-    '      "step": 1,',
-    '      "text": "MAX 480 UTF-8 bytes, MAX 5 unique URLs, NO links in step 1",',
-    '      "image_prompts": ["photorealistic English prompt for Google Flow AI"]',
-    '    }',
-    '  ]',
-    '}',
-    '3. Node 1 = scroll-stopping hook (no external links). Node 2..N = value + product recommendations + soft CTA.',
+    'Balas HANYA 1 blok ```json valid:',
+    '{ "title": "...", "topic_tag": "1-50 karakter tanpa . dan &", "nodes": [{ "step": 1, "text": "<= 480 byte UTF-8, <= 5 link, Node 1 wajib 0 link", "image_prompts": ["English photorealistic prompt"] }] }',
   ]
     .filter(Boolean)
     .join('\n');
@@ -203,6 +217,8 @@ async function init() {
     flowUrl: DEFAULT_FLOW_URL,
     dashboardUrl: DEFAULT_DASHBOARD_URL,
     imageMode: 'gemini',
+    contentMode: 'affiliate',
+    promptLang: 'id',
     quickBrief: '',
     bundleItems: [],
     bundlePreset: 'fashion',
@@ -280,6 +296,8 @@ async function init() {
     });
   }
 
+  $('contentMode').value = data.contentMode || 'affiliate';
+  $('promptLang').value = data.promptLang || 'id';
   $('imageMode').value = data.imageMode || 'gemini';
   $('flowUrl').value = data.flowUrl || DEFAULT_FLOW_URL;
   $('r2UploadUrl').value = data.r2UploadUrl || DEFAULT_R2_URL;
@@ -288,12 +306,23 @@ async function init() {
   $('quickBrief').value = data.quickBrief || '';
   renderHistory(data.clipHistory);
 
+  $('contentMode').addEventListener('change', () => {
+    chrome.storage.local.set({ contentMode: $('contentMode').value });
+  });
+  $('promptLang').addEventListener('change', () => {
+    chrome.storage.local.set({ promptLang: $('promptLang').value });
+  });
   $('quickBrief').addEventListener('input', () => {
     chrome.storage.local.set({ quickBrief: $('quickBrief').value });
   });
 
   $('openGeminiBtn').addEventListener('click', async () => {
-    const prompt = buildGeminiPrompt($('quickBrief').value, $('defaultAccountId').value.trim());
+    const prompt = buildGeminiPrompt(
+      $('quickBrief').value,
+      $('defaultAccountId').value.trim(),
+      $('contentMode').value || 'affiliate',
+      $('promptLang').value || 'id',
+    );
     await copyText(prompt);
     await openOrFocusTab(DEFAULT_GEMINI_URL, 'https://gemini.google.com/*');
     setStatus('quickStatus', 'Prompt Gemini disalin — tinggal Cmd+V di tab Gemini ✓', 'ok');

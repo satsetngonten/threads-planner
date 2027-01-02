@@ -334,7 +334,19 @@
 
       <section class="card">
         <label class="label" for="quickBrief">Quick Generate (Salin Prompt & Buka Tab)</label>
-        <input id="quickBrief" type="text" placeholder="Topik / produk (mis. sunscreen lokal 50rb)" />
+        <div class="field" style="margin-bottom: 8px; display: grid; grid-template-columns: 1fr 78px; gap: 6px">
+          <select id="contentMode" title="Mode Konten">
+            <option value="affiliate">Mode: Affiliate</option>
+            <option value="persona">Mode: Bangun Persona</option>
+            <option value="storytelling">Mode: Storytelling</option>
+            <option value="digital_product">Mode: Produk Digital</option>
+          </select>
+          <select id="promptLang" title="Bahasa Prompt">
+            <option value="id">ID</option>
+            <option value="en">EN</option>
+          </select>
+        </div>
+        <input id="quickBrief" type="text" placeholder="Topik / produk / cerita…" />
         <div class="shortcut-row">
           <button id="openGeminiBtn" type="button" class="btn btn-primary shortcut-btn">Gemini Web ↗</button>
           <button id="openFlowBtn" type="button" class="btn btn-secondary shortcut-btn">Google Flow ↗</button>

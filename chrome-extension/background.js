@@ -43,6 +43,8 @@ async function getConfig() {
     flowUrl: DEFAULT_FLOW_URL,
     dashboardUrl: DEFAULT_DASHBOARD_URL,
     imageMode: 'gemini',
+    contentMode: 'affiliate',
+    promptLang: 'id',
   });
 }
 
@@ -222,6 +224,8 @@ async function handleGenerate(msg, sender) {
         timeouts: sel.timeouts,
         referenceImage: msg.referenceImage || null,
         generateImageInGemini,
+        contentMode: msg.contentMode || project?.content_mode || stored.contentMode || '',
+        langOverride: msg.langOverride || stored.promptLang || '',
       },
       sel.timeouts.geminiMs + (generateImageInGemini ? 150000 : 20000),
     );

@@ -205,6 +205,128 @@ function renderBundle(items = []) {
   });
 }
 
+const REPLY_TEMPLATES = {
+  id: {
+    own_link: [
+      'Halo kak, link-nya ada di sini ya 👉 {LINK} — cek dulu mumpung stok & vouchernya masih ada ✨',
+      'Siap bun! Yang itu aku ambil dari sini nih: {LINK} (kalau butuh ukuran/detail lain tanya aja ya)',
+      'Aku spill ulang ya biar gak tenggelam 👇 {LINK} — semoga cocok & kebagian promo 🥰',
+    ],
+    own_engage: [
+      'Bener banget kan kak! Awalnya juga ragu eh pas dicoba malah jadi favorit 😄 Kamu biasanya pakai yang model gimana?',
+      'Wah makasih udah mampir bun! Kalau ada rekomendasi versi kamu juga boleh banget spill di sini yaa ✨',
+      'Nah ini nih yang aku maksud! Ternyata banyak juga yang ngerasain hal yang sama ya 🤭',
+    ],
+    own_objection: [
+      'Jujurly aku juga sempet mikir gitu sih kak sebelum beli. Tapi pas liat kualitas aslinya, menurutku worth it banget buat dipakai lama {LINK}',
+      'Fair banget pertimbangannya bun. Kalau mau cari opsi paling aman, cek dulu ulasan bintang 5 di link ini biar makin yakin: {LINK}',
+      'Iya kak tergantung kebutuhan masing-masing juga sih. Di aku pribadi sih pas banget & belum ada kendala sampe sekarang ✨',
+    ],
+    other_thread: [
+      'Setuju banget! Pengalamanku pribadi pas ngalamin hal yang sama tuh kuncinya di konsisten & gak buru-buru. Kamu mulai dari langkah mana dulu?',
+      'Relate parah 😭 Dulu juga sempet salah langkah soal ini, untung sekarang udah nemu pola yang lebih enak dijalanin.',
+      'Insight bagus banget ini, izin save ya! Nambahin dikit dari pengalamanku: hal kecil yang sering kelewat justru paling kerasa efeknya.',
+    ],
+  },
+  en: {
+    own_link: [
+      'Here’s the exact link! 👉 {LINK} — worth grabbing while stock & deals last ✨',
+      'Got you! This is the one I picked up: {LINK}. Happy to share sizing/details if you need!',
+      'Dropping it here so you don’t have to scroll 👇 {LINK}',
+    ],
+    own_engage: [
+      'Right?! I was honestly surprised too. What version are you currently using?',
+      'Thanks for jumping in! Would love to hear what worked best for you too ✨',
+      'Glad I’m not the only one who noticed this 😄',
+    ],
+    own_objection: [
+      'Totally fair point — I hesitated at first too. Once I saw it in person, it definitely held up better than expected. {LINK}',
+      'Makes sense! Checking the recent photo reviews helps a ton before deciding: {LINK}',
+      'It really depends on your setup, but for daily use this one has been solid for me so far.',
+    ],
+    other_thread: [
+      'So relatable. In my experience, the small boring tweaks make the biggest difference over time. What worked first for you?',
+      'Love this take — saving it. Learned this the hard way a few months back and couldn’t agree more.',
+      'Solid point. One extra thing that helped me: simplifying before adding anything new.',
+    ],
+  },
+};
+
+function renderReplyTemplates(scenario = 'own_link', lang = 'id', note = '') {
+  const root = $('replyTemplates');
+  if (!root) return;
+  root.textContent = '';
+  const pack = (REPLY_TEMPLATES[lang] || REPLY_TEMPLATES.id)[scenario] || REPLY_TEMPLATES.id.own_link;
+  const linkVal = note.trim() || (lang === 'en' ? '[YOUR_LINK]' : '[LINK_KAMU]');
+
+  for (const raw of pack) {
+    const text = raw.replace(/\{LINK\}/g, linkVal);
+    const row = document.createElement('div');
+    row.className = 'tpl-item';
+
+    const span = document.createElement('div');
+    span.className = 'tpl-text';
+    span.textContent = text;
+    row.appendChild(span);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary history-copy';
+    btn.textContent = 'Copy';
+    btn.addEventListener('click', () => copyText(text, btn, 'Copy'));
+    row.appendChild(btn);
+
+    root.appendChild(row);
+  }
+}
+
+function buildReplyPrompt(scenario, context, note, lang = 'id') {
+  const labels = {
+    id: {
+      own_link: 'Membalas komentar di post sendiri sambil menyelipkan link secara halus & ramah.',
+      own_engage: 'Membalas komentar di post sendiri untuk menaikkan diskusi/engagement (tanpa jualan).',
+      own_objection: 'Membalas keraguan/keberatan (mis. harga, kualitas, ragu) secara jujur, empatik, dan menenangkan.',
+      other_thread: 'Nimbrung di utasan orang lain untuk membangun persona & memicu orang klik profil (BUKAN spam/jualan).',
+    },
+    en: {
+      own_link: 'Replying to a comment on my own post with a friendly, non-pushy link share.',
+      own_engage: 'Replying to a comment on my own post to spark friendly conversation (no selling).',
+      own_objection: 'Answering hesitation/objection empathetically and honestly.',
+      other_thread: 'Adding a thoughtful, human reply on someone else’s viral thread to build authority & profile visits (NO pitching).',
+    },
+  };
+
+  if (lang === 'en') {
+    return [
+      'Write 3 distinct, short, human Threads reply options (each <= 280 chars, zero robotic AI clichés).',
+      `Goal: ${labels.en[scenario] || labels.en.own_engage}`,
+      `Comment / Thread to reply to:\n"${context.trim() || '[PASTE COMMENT OR POST HERE]'}"`,
+      note.trim() ? `Extra info / link to weave in naturally: ${note.trim()}` : '',
+      '',
+      'Format:',
+      '1) Warm / Relatable',
+      '2) Insightful / Helpful',
+      '3) Playful or Curiosity-sparking (light question)',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  return [
+    'Buatkan 3 opsi balasan Threads yang singkat, hangat, dan natural kayak orang ngobrol beneran (maks 280 karakter/opsi, tanpa bahasa kaku AI, tanpa "Capek gak sih").',
+    `Tujuan: ${labels.id[scenario] || labels.id.own_engage}`,
+    `Komentar / utasan yang dibalas:\n"${context.trim() || '[TEMPEL KOMENTAR / UTASAN DI SINI]'}"`,
+    note.trim() ? `Link / info tambahan (selipkan natural bila relevan): ${note.trim()}` : '',
+    '',
+    'Format output:',
+    '1) Hangat & Relate',
+    '2) Bermanfaat / Tambah Insight',
+    '3) Santai + Pertanyaan ringan biar diskusi lanjut',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 async function init() {
   const extId = chrome.runtime.id || '—';
   $('extId').textContent = extId;
@@ -225,6 +347,9 @@ async function init() {
     bundleHookAngle: 'auto',
     bundleImageAngle: 'auto_rotate',
     bundleTheme: '',
+    replyScenario: 'own_link',
+    replyContext: '',
+    replyNote: '',
     pendingDraft: null,
     lastAutoError: null,
     clipHistory: [],
@@ -298,6 +423,36 @@ async function init() {
 
   $('contentMode').value = data.contentMode || 'affiliate';
   $('promptLang').value = data.promptLang || 'id';
+  $('replyScenario').value = data.replyScenario || 'own_link';
+  $('replyContext').value = data.replyContext || '';
+  $('replyNote').value = data.replyNote || '';
+  renderReplyTemplates($('replyScenario').value, $('promptLang').value, $('replyNote').value);
+
+  const syncReplyTemplates = () => {
+    renderReplyTemplates($('replyScenario').value, $('promptLang').value, $('replyNote').value);
+  };
+  $('replyScenario').addEventListener('change', () => {
+    chrome.storage.local.set({ replyScenario: $('replyScenario').value });
+    syncReplyTemplates();
+  });
+  $('replyContext').addEventListener('input', () => {
+    chrome.storage.local.set({ replyContext: $('replyContext').value });
+  });
+  $('replyNote').addEventListener('input', () => {
+    chrome.storage.local.set({ replyNote: $('replyNote').value });
+    syncReplyTemplates();
+  });
+  $('openReplyGeminiBtn').addEventListener('click', async () => {
+    const prompt = buildReplyPrompt(
+      $('replyScenario').value,
+      $('replyContext').value,
+      $('replyNote').value,
+      $('promptLang').value || 'id',
+    );
+    await copyText(prompt);
+    await openOrFocusTab(DEFAULT_GEMINI_URL, 'https://gemini.google.com/*');
+    setStatus('replyStatus', 'Prompt balasan disalin — tinggal Cmd+V di Gemini ✓', 'ok');
+  });
   $('imageMode').value = data.imageMode || 'gemini';
   $('flowUrl').value = data.flowUrl || DEFAULT_FLOW_URL;
   $('r2UploadUrl').value = data.r2UploadUrl || DEFAULT_R2_URL;
@@ -311,6 +466,7 @@ async function init() {
   });
   $('promptLang').addEventListener('change', () => {
     chrome.storage.local.set({ promptLang: $('promptLang').value });
+    syncReplyTemplates();
   });
   $('quickBrief').addEventListener('input', () => {
     chrome.storage.local.set({ quickBrief: $('quickBrief').value });

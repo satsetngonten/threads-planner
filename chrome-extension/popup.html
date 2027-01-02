@@ -299,6 +299,48 @@
         min-width: 0;
         color: var(--text-primary);
       }
+      details.card {
+        padding: 0;
+        overflow: hidden;
+      }
+      details.card > summary {
+        list-style: none;
+        cursor: pointer;
+        user-select: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 11px 12px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--text-secondary);
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+      details.card > summary::-webkit-details-marker {
+        display: none;
+      }
+      details.card > summary:hover {
+        background: var(--bg-elevated);
+        color: var(--text-primary);
+      }
+      details.card > summary::after {
+        content: '▾';
+        font-size: 13px;
+        line-height: 1;
+        transition: transform 0.18s ease;
+      }
+      details.card:not([open]) > summary::after {
+        transform: rotate(-90deg);
+      }
+      details.card[open] > summary {
+        border-bottom: 1px solid var(--border);
+        color: var(--text-primary);
+      }
+      .collapse-body {
+        padding: 12px;
+      }
     </style>
   </head>
   <body>
@@ -314,14 +356,6 @@
     </header>
 
     <main class="content">
-      <section class="card">
-        <span class="label">Extension ID (tempel di Dashboard Settings)</span>
-        <div class="id-row">
-          <code id="extId" class="id-code">—</code>
-          <button id="copyIdBtn" type="button" class="btn btn-secondary">Copy</button>
-        </div>
-      </section>
-
       <section id="errorCard" class="card" style="display: none; border-color: #ff453a">
         <span class="label" style="color: #ff453a">Error Terakhir</span>
         <div id="errorText" style="font-size: 12px; color: #ff453a; word-break: break-word"></div>
@@ -371,84 +405,103 @@
         <div id="bundleStatus" class="status" role="status" aria-live="polite"></div>
       </section>
 
-      <section class="card">
-        <span class="label">Balas Utasan (Reply Assistant)</span>
-        <div class="field" style="margin-bottom: 8px">
-          <select id="replyScenario" title="Pilih skenario balasan">
-            <option value="own_link">Komen sendiri — Soft Spill Link</option>
-            <option value="own_engage">Komen sendiri — Ramah & Engagement</option>
-            <option value="own_objection">Komen sendiri — Jawab Keraguan</option>
-            <option value="other_thread">Utasan orang lain — Traffic & Persona</option>
-          </select>
+      <details class="card">
+        <summary>Extension ID</summary>
+        <div class="collapse-body">
+          <div class="id-row">
+            <code id="extId" class="id-code">—</code>
+            <button id="copyIdBtn" type="button" class="btn btn-secondary">Copy</button>
+          </div>
         </div>
-        <div class="field" style="margin-bottom: 6px">
-          <textarea id="replyContext" class="reply-area" placeholder="Tempel komentar / isi utasan yang mau dibalas…"></textarea>
-        </div>
-        <div class="field" style="margin-bottom: 8px">
-          <input id="replyNote" type="text" class="bundle-input mono" style="height: 30px" placeholder="Link / info singkat opsional (mis. s.shopee.co.id/...)" />
-        </div>
-        <button id="openReplyGeminiBtn" type="button" class="btn btn-primary">Buat 3 Opsi Balasan via Gemini ↗</button>
-        <div id="replyStatus" class="status" role="status" aria-live="polite"></div>
-        <div id="replyTemplates" class="tpl-list"></div>
-      </section>
+      </details>
 
-      <section class="card">
-        <label class="label" for="quickBrief">Quick Generate (Salin Prompt & Buka Tab)</label>
-        <div class="field" style="margin-bottom: 8px; display: grid; grid-template-columns: 1fr 78px; gap: 6px">
-          <select id="contentMode" title="Mode Konten">
-            <option value="affiliate">Mode: Affiliate</option>
-            <option value="persona">Mode: Bangun Persona</option>
-            <option value="storytelling">Mode: Storytelling</option>
-            <option value="digital_product">Mode: Produk Digital</option>
-          </select>
-          <select id="promptLang" title="Bahasa Prompt">
-            <option value="id">ID</option>
-            <option value="en">EN</option>
-          </select>
+      <details class="card">
+        <summary>Balas Utasan (Reply Assistant)</summary>
+        <div class="collapse-body">
+          <div class="field" style="margin-bottom: 8px">
+            <select id="replyScenario" title="Pilih skenario balasan">
+              <option value="own_link">Komen sendiri — Soft Spill Link</option>
+              <option value="own_engage">Komen sendiri — Ramah & Engagement</option>
+              <option value="own_objection">Komen sendiri — Jawab Keraguan</option>
+              <option value="other_thread">Utasan orang lain — Traffic & Persona</option>
+            </select>
+          </div>
+          <div class="field" style="margin-bottom: 6px">
+            <textarea id="replyContext" class="reply-area" placeholder="Tempel komentar / isi utasan yang mau dibalas…"></textarea>
+          </div>
+          <div class="field" style="margin-bottom: 8px">
+            <input id="replyNote" type="text" class="bundle-input mono" style="height: 30px" placeholder="Link / info singkat opsional (mis. s.shopee.co.id/...)" />
+          </div>
+          <button id="openReplyGeminiBtn" type="button" class="btn btn-primary">Buat 3 Opsi Balasan via Gemini ↗</button>
+          <div id="replyStatus" class="status" role="status" aria-live="polite"></div>
+          <div id="replyTemplates" class="tpl-list"></div>
         </div>
-        <input id="quickBrief" type="text" placeholder="Topik / produk / cerita…" />
-        <div class="shortcut-row">
-          <button id="openGeminiBtn" type="button" class="btn btn-primary shortcut-btn">Gemini Web ↗</button>
-          <button id="openFlowBtn" type="button" class="btn btn-secondary shortcut-btn">Google Flow ↗</button>
-        </div>
-        <div id="quickStatus" class="status" role="status" aria-live="polite"></div>
-      </section>
+      </details>
 
-      <form id="cfgForm" class="card">
-        <div class="field">
-          <label class="label" for="imageMode">Mode Generate Gambar</label>
-          <select id="imageMode" style="width:100%;height:36px;background:var(--bg-canvas);color:var(--text-primary);border:1px solid var(--border);border-radius:10px;padding:0 10px;font-size:12px;">
-            <option value="gemini">Gemini Web All-in-One (default + ref foto)</option>
-            <option value="flow">Google Flow (tab terpisah)</option>
-          </select>
+      <details class="card">
+        <summary>Quick Generate (Gemini / Flow)</summary>
+        <div class="collapse-body">
+          <div class="field" style="margin-bottom: 8px; display: grid; grid-template-columns: 1fr 78px; gap: 6px">
+            <select id="contentMode" title="Mode Konten">
+              <option value="affiliate">Mode: Affiliate</option>
+              <option value="persona">Mode: Bangun Persona</option>
+              <option value="storytelling">Mode: Storytelling</option>
+              <option value="digital_product">Mode: Produk Digital</option>
+            </select>
+            <select id="promptLang" title="Bahasa Prompt">
+              <option value="id">ID</option>
+              <option value="en">EN</option>
+            </select>
+          </div>
+          <input id="quickBrief" type="text" placeholder="Topik / produk / cerita…" />
+          <div class="shortcut-row">
+            <button id="openGeminiBtn" type="button" class="btn btn-primary shortcut-btn">Gemini Web ↗</button>
+            <button id="openFlowBtn" type="button" class="btn btn-secondary shortcut-btn">Google Flow ↗</button>
+          </div>
+          <div id="quickStatus" class="status" role="status" aria-live="polite"></div>
         </div>
-        <div class="field">
-          <label class="label" for="flowUrl">Google Flow URL (opsional: URL project)</label>
-          <input id="flowUrl" type="url" placeholder="https://flow.google.com/" spellcheck="false" />
-        </div>
-        <div class="field">
-          <label class="label" for="r2UploadUrl">R2 Upload URL</label>
-          <input id="r2UploadUrl" type="url" placeholder="https://threads-r2-uploader.satset-ngonten.workers.dev" spellcheck="false" />
-        </div>
-        <div class="field">
-          <label class="label" for="r2UploadApiKey">UPLOAD_API_KEY</label>
-          <input id="r2UploadApiKey" type="password" placeholder="••••••••" autocomplete="off" spellcheck="false" />
-        </div>
-        <div class="field">
-          <label class="label" for="defaultAccountId">Default account_id (Shopee Clip)</label>
-          <input id="defaultAccountId" type="text" placeholder="ACC-001" spellcheck="false" />
-        </div>
-        <button type="submit" class="btn btn-primary">Simpan Konfigurasi</button>
-        <div id="status" class="status" role="status" aria-live="polite"></div>
-      </form>
+      </details>
 
-      <section class="card">
-        <div class="history-header">
-          <span class="label" style="margin: 0">Riwayat Clip R2</span>
-          <button id="clearHistoryBtn" type="button" class="btn btn-secondary history-copy">Hapus</button>
+      <details class="card">
+        <summary>Pengaturan (Flow URL & R2)</summary>
+        <form id="cfgForm" class="collapse-body">
+          <div class="field">
+            <label class="label" for="imageMode">Mode Generate Gambar</label>
+            <select id="imageMode" style="width:100%;height:36px;background:var(--bg-canvas);color:var(--text-primary);border:1px solid var(--border);border-radius:10px;padding:0 10px;font-size:12px;">
+              <option value="gemini">Gemini Web All-in-One (default + ref foto)</option>
+              <option value="flow">Google Flow (tab terpisah)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="flowUrl">Google Flow URL (opsional: URL project)</label>
+            <input id="flowUrl" type="url" placeholder="https://flow.google.com/" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label class="label" for="r2UploadUrl">R2 Upload URL</label>
+            <input id="r2UploadUrl" type="url" placeholder="https://threads-r2-uploader.satset-ngonten.workers.dev" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label class="label" for="r2UploadApiKey">UPLOAD_API_KEY</label>
+            <input id="r2UploadApiKey" type="password" placeholder="••••••••" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label class="label" for="defaultAccountId">Default account_id (Shopee Clip)</label>
+            <input id="defaultAccountId" type="text" placeholder="ACC-001" spellcheck="false" />
+          </div>
+          <button type="submit" class="btn btn-primary">Simpan Konfigurasi</button>
+          <div id="status" class="status" role="status" aria-live="polite"></div>
+        </form>
+      </details>
+
+      <details class="card">
+        <summary>Riwayat Clip R2</summary>
+        <div class="collapse-body">
+          <div class="history-header" style="justify-content: flex-end">
+            <button id="clearHistoryBtn" type="button" class="btn btn-secondary history-copy">Hapus</button>
+          </div>
+          <div id="historyList" class="history-list"></div>
         </div>
-        <div id="historyList" class="history-list"></div>
-      </section>
+      </details>
     </main>
 
     <script src="popup.js"></script>

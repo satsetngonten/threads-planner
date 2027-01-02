@@ -19,6 +19,16 @@ const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const MENU_ID = 'tp-clip-r2';
 const MENU_AUTO_ID = 'tp-shopee-auto-draft';
 const MENU_ADD_BUNDLE = 'tp-add-bundle';
+const MENU_AMAZON_ADD_BUNDLE = 'tp-amazon-add-bundle';
+const MENU_AMAZON_AUTO = 'tp-amazon-auto-draft';
+const AMAZON_PATTERNS = [
+  'https://www.amazon.com/*',
+  'https://www.amazon.co.uk/*',
+  'https://www.amazon.ca/*',
+  'https://www.amazon.de/*',
+  'https://www.amazon.co.jp/*',
+  'https://www.amazon.sg/*',
+];
 const BUNDLE_LIMIT = 10;
 const HISTORY_LIMIT = 30;
 
@@ -371,6 +381,18 @@ chrome.runtime.onInstalled.addListener(() => {
       title: 'Clip Image ke Threads Planner R2',
       contexts: ['image'],
       documentUrlPatterns: ['https://shopee.co.id/*'],
+    });
+    chrome.contextMenus.create({
+      id: MENU_AMAZON_ADD_BUNDLE,
+      title: '+ Tambah ke Paket Threads (Amazon · AI Only)',
+      contexts: ['page', 'selection'],
+      documentUrlPatterns: AMAZON_PATTERNS,
+    });
+    chrome.contextMenus.create({
+      id: MENU_AMAZON_AUTO,
+      title: 'Kirim 1 Produk Amazon ke Threads Planner (AI Only)',
+      contexts: ['page', 'selection'],
+      documentUrlPatterns: AMAZON_PATTERNS,
     });
   });
 });
@@ -884,8 +906,127 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   return false;
 });
 
+async function addAmazonToBundle(tab) {
+  try {
+    if (!tab?.id) throw new Error('Tab Amazon tidak ditemukan.');
+    await inject(tab.id, 'content-amazon.js');
+    const extRes = await sendToTab(tab.id, { type: 'TP_AMAZON_EXTRACT' }, 10000);
+    if (!extRes?.ok || !extRes.product?.title) {
+      throw new Error(extRes?.error || 'Gagal membaca data produk Amazon.');
+    }
+    const p = extRes.product;
+    const { bundleItems = [] } = await chrome.storage.local.get({ bundleItems: [] });
+    if (bundleItems.some((x) => x.url === p.url)) {
+      await notifyTab(tab.id, { ok: true, message: `Sudah ada di Paket (${bundleItems.length}/${BUNDLE_LIMIT})` });
+      return;
+    }
+    if (bundleItems.length >= BUNDLE_LIMIT) {
+      throw new Error(`Keranjang Paket penuh (maks ${BUNDLE_LIMIT} produk).`);
+    }
+    const nextItem = {
+      id: `amz-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      source: 'AMAZON_GLOBAL',
+      title: p.title,
+      label: p.title.slice(0, 40),
+      price: p.price || '',
+      url: p.url,
+      affiliate_url: '',
+      image_url: '', // Strictly empty for Amazon Associates compliance
+    };
+    const updated = [...bundleItems, nextItem];
+    await chrome.storage.local.set({ bundleItems: updated });
+    chrome.action.setBadgeBackgroundColor({ color: '#0095F6' });
+    chrome.action.setBadgeText({ text: String(updated.length) });
+    await notifyTab(tab.id, {
+      ok: true,
+      message: `+ Paket Amazon AI-Only (${updated.length}/${BUNDLE_LIMIT}): ${nextItem.label}`,
+    });
+  } catch (err) {
+    await notifyTab(tab?.id, { ok: false, message: `Gagal tambah Amazon: ${err.message}` });
+  }
+}
+
+async function handleAmazonAutoDraft(tab) {
+  const stopKeepAlive = keepAlive();
+  try {
+    const cfg = await getConfig();
+    if (!tab?.id) throw new Error('Tab Amazon tidak ditemukan.');
+    await notifyTab(tab.id, { ok: true, message: 'Mengambil teks produk Amazon (tanpa foto)…' });
+
+    await inject(tab.id, 'content-amazon.js');
+    const extRes = await sendToTab(tab.id, { type: 'TP_AMAZON_EXTRACT' }, 10000);
+    if (!extRes?.ok || !extRes.product?.title) {
+      throw new Error(extRes?.error || 'Gagal membaca halaman produk Amazon.');
+    }
+
+    const p = extRes.product;
+    const accountId = cfg.defaultAccountId || 'acc_01';
+    const briefLines = [
+      `Amazon Product: ${p.title}`,
+      p.price ? `Price: ${p.price}` : '',
+      p.rating ? `Rating: ${p.rating}${p.reviews ? ` (${p.reviews})` : ''}` : '',
+      p.bullets?.length ? `Key Features:\n- ${p.bullets.join('\n- ')}` : '',
+      `Link (replace with amzn.to / tagged affiliate link): ${p.url}`,
+    ].filter(Boolean);
+
+    chrome.action.setBadgeBackgroundColor({ color: '#F59E0B' });
+    chrome.action.setBadgeText({ text: '…' });
+    await notifyTab(tab.id, { ok: true, message: 'Generating copy + original AI image (Amazon safe)…' });
+
+    const genRes = await handleGenerate(
+      {
+        jobId: `amz-${Date.now().toString(36)}`,
+        imageMode: cfg.imageMode || 'gemini',
+        referenceImage: null, // NEVER attach Amazon photos
+        contentMode: 'affiliate',
+        langOverride: 'en',
+        account: {
+          account_id: accountId,
+          handle: '',
+          monetization_type: 'AMAZON_GLOBAL',
+          language: 'en',
+          niche: 'Amazon Finds',
+        },
+        project: {
+          title: p.title.slice(0, 80),
+          topic_tag: '',
+          thread_nodes_json: JSON.stringify([{ step: 1, text: briefLines.join('\n'), media_urls: [] }]),
+        },
+        r2Config: { r2UploadUrl: cfg.r2UploadUrl, r2UploadApiKey: cfg.r2UploadApiKey },
+      },
+      { tab },
+    );
+
+    if (!genRes?.ok) throw new Error(genRes?.error || 'Gagal generate thread Amazon.');
+
+    const pendingDraft = {
+      id: `amz-draft-${Date.now().toString(36)}`,
+      account_id: accountId,
+      createdAt: Date.now(),
+      data: genRes.data,
+      warnings: genRes.warnings || [],
+      product: p,
+    };
+    await chrome.storage.local.set({ pendingDraft, lastAutoError: null });
+    chrome.action.setBadgeBackgroundColor({ color: '#22C55E' });
+    chrome.action.setBadgeText({ text: '1' });
+    await openOrFocusDashboard(cfg.dashboardUrl);
+    await notifyTab(tab.id, { ok: true, message: 'Draft Amazon (AI-only) siap direview ✓' });
+  } catch (err) {
+    chrome.action.setBadgeBackgroundColor({ color: '#FF453A' });
+    chrome.action.setBadgeText({ text: '!' });
+    await chrome.storage.local.set({ lastAutoError: { message: err.message, at: Date.now() } });
+    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    await notifyTab(activeTab?.id || tab?.id, { ok: false, message: `Amazon auto-draft gagal: ${err.message}` });
+  } finally {
+    stopKeepAlive();
+  }
+}
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === MENU_ID) clipImage(info, tab);
   if (info.menuItemId === MENU_AUTO_ID) handleShopeeAutoDraft(info, tab);
   if (info.menuItemId === MENU_ADD_BUNDLE) addToBundle(info, tab);
+  if (info.menuItemId === MENU_AMAZON_ADD_BUNDLE) addAmazonToBundle(tab);
+  if (info.menuItemId === MENU_AMAZON_AUTO) handleAmazonAutoDraft(tab);
 });

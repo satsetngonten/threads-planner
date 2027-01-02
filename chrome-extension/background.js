@@ -385,13 +385,13 @@ chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.create({
       id: MENU_AMAZON_ADD_BUNDLE,
       title: '+ Tambah ke Paket Threads (Amazon · AI Only)',
-      contexts: ['page', 'selection'],
+      contexts: ['page', 'image', 'selection'],
       documentUrlPatterns: AMAZON_PATTERNS,
     });
     chrome.contextMenus.create({
       id: MENU_AMAZON_AUTO,
       title: 'Kirim 1 Produk Amazon ke Threads Planner (AI Only)',
-      contexts: ['page', 'selection'],
+      contexts: ['page', 'image', 'selection'],
       documentUrlPatterns: AMAZON_PATTERNS,
     });
   });
